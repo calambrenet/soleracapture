@@ -10,7 +10,20 @@ DIST_TESTS="$ROOT/dist/tests"
 ESBUILD="${ESBUILD:-$(command -v esbuild || echo /home/linuxbrew/.linuxbrew/bin/esbuild)}"
 TSC="${TSC:-$(command -v tsc || echo /home/linuxbrew/.linuxbrew/bin/tsc)}"
 
-if [[ "${1:-}" != "--no-typecheck" ]]; then
+NO_TYPECHECK=0
+DO_INSTALL=0
+DESTDIR=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --no-typecheck) NO_TYPECHECK=1; shift ;;
+    --install) DO_INSTALL=1; shift ;;
+    --destdir) DESTDIR="${2:?--destdir requires a path}"; shift 2 ;;
+    *) echo "Unknown flag: $1" >&2; exit 1 ;;
+  esac
+done
+
+if [[ "$NO_TYPECHECK" -eq 0 ]]; then
   "$TSC" -p "$ROOT/tsconfig.json"
 fi
 
@@ -54,7 +67,7 @@ glib-compile-schemas "$DIST_EXT/schemas/"
 
 echo "Built SoleraCapture -> $ROOT/dist"
 
-if [[ "${1:-}" == "--install" || "${2:-}" == "--install" ]]; then
+if [[ "$DO_INSTALL" -eq 1 ]]; then
   TARGET_EXT="$HOME/.local/share/gnome-shell/extensions/$EXT_UUID"
   TARGET_BIN="$HOME/.local/bin"
   rm -rf "$TARGET_EXT"
@@ -66,4 +79,20 @@ if [[ "${1:-}" == "--install" || "${2:-}" == "--install" ]]; then
   install -m 0755 "$DIST_BIN/soleracapture-ui" "$TARGET_BIN/soleracapture-ui"
   echo "Installed extension -> $TARGET_EXT"
   echo "Installed CLI/UI    -> $TARGET_BIN/soleracapture-{shot,ocr,record,ui}"
+fi
+
+if [[ -n "$DESTDIR" ]]; then
+  SYS_EXT="$DESTDIR/usr/share/gnome-shell/extensions/$EXT_UUID"
+  SYS_BIN="$DESTDIR/usr/bin"
+  SYS_SCHEMAS="$DESTDIR/usr/share/glib-2.0/schemas"
+  SYS_APPS="$DESTDIR/usr/share/applications"
+  mkdir -p "$SYS_EXT" "$SYS_BIN" "$SYS_SCHEMAS" "$SYS_APPS"
+  cp -r "$DIST_EXT/." "$SYS_EXT/"
+  install -m 0755 "$DIST_BIN/soleracapture-shot" "$SYS_BIN/soleracapture-shot"
+  install -m 0755 "$DIST_BIN/soleracapture-ocr" "$SYS_BIN/soleracapture-ocr"
+  install -m 0755 "$DIST_BIN/soleracapture-record" "$SYS_BIN/soleracapture-record"
+  install -m 0755 "$DIST_BIN/soleracapture-ui" "$SYS_BIN/soleracapture-ui"
+  install -m 0644 "$ROOT/data/schemas/org.gnome.shell.extensions.soleracapture.gschema.xml" "$SYS_SCHEMAS/"
+  install -m 0644 "$ROOT/data/applications/org.soleralinux.Capture.desktop" "$SYS_APPS/"
+  echo "Staged system package -> $DESTDIR"
 fi

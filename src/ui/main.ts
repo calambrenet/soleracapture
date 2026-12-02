@@ -35,6 +35,7 @@ function main(): number {
   let recAudio = false;
   let recMic = false;
   let recMicDevice = '';
+  let recHdrTonemap = false;
   let recCursor = false;
   let recAutostart = false;
 
@@ -74,6 +75,8 @@ function main(): number {
     } else if (arg === '--mic-device') {
       recMicDevice = ARGV[++i] || '';
       recMic = true;
+    } else if (arg === '--hdr-tonemap') {
+      recHdrTonemap = true;
     } else if (arg === '--cursor') {
       recCursor = true;
     } else if (arg === '--autostart') {
@@ -113,6 +116,7 @@ function main(): number {
       desktopAudio: recAudio,
       micAudio: recMic,
       micDevice: recMicDevice,
+      hdrTonemap: recHdrTonemap,
       outputPath,
       durationSec: recDuration,
       autostart: recAutostart,

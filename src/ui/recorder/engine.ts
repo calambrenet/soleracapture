@@ -18,6 +18,7 @@ export interface RecordOptions {
   desktopAudio: boolean;
   micAudio: boolean;
   micDevice?: string;
+  hdrTonemap?: boolean;
   outputPath: string;
   durationSec: number;
 }
@@ -54,7 +55,7 @@ export function isAnimatedFormat(fmt: RecordFormat): boolean {
 
 export function buildGstPipeline(
   nodeId: number,
-  opts: Pick<RecordOptions, 'format' | 'fps' | 'desktopAudio' | 'micAudio' | 'micDevice'>,
+  opts: Pick<RecordOptions, 'format' | 'fps' | 'desktopAudio' | 'micAudio' | 'micDevice' | 'hdrTonemap'>,
   targetFile: string,
   hasElement: (name: string) => boolean = name => Boolean(Gst.ElementFactory.find(name)),
 ): string {
@@ -86,11 +87,12 @@ export function buildGstPipeline(
   }
 
   const escapedOut = targetFile.replaceAll('"', '\\"');
+  const colorCaps = opts.hdrTonemap ? ',colorimetry=bt709' : '';
   // videorate guarantees constant-rate video frames so MP4/WebM A/V interleaving never stalls playbin3/Showtime
   const parts: string[] = [
     `pipewiresrc path=${nodeId} do-timestamp=true keepalive-time=1000 resend-last=true`,
     '! videorate ! videoconvert',
-    `! video/x-raw,format=I420,framerate=${fps}/1 ! queue max-size-buffers=0 max-size-time=0 max-size-bytes=0`,
+    `! video/x-raw,format=I420${colorCaps},framerate=${fps}/1 ! queue max-size-buffers=0 max-size-time=0 max-size-bytes=0`,
     `! ${vEnc} ! mux.`,
     `${mux} ! filesink location="${escapedOut}"`,
   ];

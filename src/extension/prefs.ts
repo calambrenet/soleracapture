@@ -93,6 +93,12 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
     recGroup.add(fpsRow);
     addSwitch(recGroup, 'record-desktop-audio', 'Grabar audio del escritorio por defecto');
     addSwitch(recGroup, 'record-mic-audio', 'Grabar micrófono por defecto');
+    addSwitch(
+      recGroup,
+      'record-hdr-tonemap',
+      'Conversión HDR → SDR (BT.709) en grabaciones',
+      'Actívalo en monitores HDR para máxima compatibilidad al compartir vídeos.',
+    );
     page.add(recGroup);
 
     const sysGroup = new Adw.PreferencesGroup({ title: 'Integración con GNOME' });

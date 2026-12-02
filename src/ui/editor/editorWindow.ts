@@ -18,6 +18,12 @@ import {
   spawnUi,
 } from '../helpers';
 import {
+  convertExportColorMode,
+  ExportColorMode,
+  hasHeifEncoder,
+  replaceExtension,
+} from '../hdr/export';
+import {
   Annotation,
   cloneData,
   createInitialEditorState,
@@ -153,13 +159,29 @@ export function runEditorApp(opts: EditorOptions): number {
     });
     header.pack_start(wmBtn);
 
-    // Right: OCR, Pin, Copy, Save
+    // Right: OCR, Pin, Copy, SDR/HDR format selector, Save
+    const EXPORT_MODES: ExportColorMode[] = hasHeifEncoder()
+      ? ['sdr-png', 'hdr-heic', 'hdr-avif']
+      : ['sdr-png'];
+    const EXPORT_LABELS = hasHeifEncoder()
+      ? ['PNG (SDR)', 'HEIC (HDR)', 'AVIF (HDR)']
+      : ['PNG (SDR)'];
+    let exportMode: ExportColorMode = 'sdr-png';
+
+    const formatDrop = Gtk.DropDown.new_from_strings(EXPORT_LABELS);
+    formatDrop.set_selected(0);
+    formatDrop.set_tooltip_text('Formato de exportación SDR / HDR');
+    formatDrop.connect('notify::selected', () => {
+      exportMode = EXPORT_MODES[formatDrop.get_selected()] ?? 'sdr-png';
+    });
+
     const ocrBtn = new Gtk.Button({ icon_name: 'edit-find-symbolic', tooltip_text: 'Extraer texto (OCR)' });
     const copyBtn = new Gtk.Button({ icon_name: 'edit-copy-symbolic', tooltip_text: 'Copiar (Ctrl+C)' });
     const pinBtn = new Gtk.Button({ icon_name: 'view-pin-symbolic', tooltip_text: 'Fijar editada (Pin)' });
-    const saveBtn = new Gtk.Button({ label: 'Guardar', tooltip_text: 'Guardar PNG (Ctrl+S)' });
+    const saveBtn = new Gtk.Button({ label: 'Guardar', tooltip_text: 'Guardar (Ctrl+S)' });
     saveBtn.add_css_class('suggested-action');
     header.pack_end(saveBtn);
+    header.pack_end(formatDrop);
     header.pack_end(pinBtn);
     header.pack_end(copyBtn);
     header.pack_end(ocrBtn);
@@ -525,17 +547,32 @@ export function runEditorApp(opts: EditorOptions): number {
     };
 
     const doSave = () => {
-      const target = opts.isTemp
+      const baseTarget = opts.isTemp
         ? resolveSavePath(
             '',
             'SoleraCapture_%Y-%m-%d_%H-%M-%S.png',
             GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir(),
           )
         : opts.imagePath;
-      exportAnnotatedPng(baseSurface, history.current, target, wmSurface);
-      const base = GLib.path_get_basename(target);
-      notifyToast(`Guardado en ${base}`);
-      notifySavedFile('SoleraCapture', `Imagen editada guardada: ${base}`, target);
+
+      try {
+        let savedPath = baseTarget;
+        if (exportMode === 'sdr-png') {
+          exportAnnotatedPng(baseSurface, history.current, baseTarget, wmSurface);
+        } else {
+          const tmpPng = renderToTempPng();
+          try {
+            savedPath = convertExportColorMode(tmpPng, replaceExtension(baseTarget, exportMode), exportMode);
+          } finally {
+            deleteFileQuietly(tmpPng);
+          }
+        }
+        const base = GLib.path_get_basename(savedPath);
+        notifyToast(`Guardado en ${base}`);
+        notifySavedFile('SoleraCapture', `Imagen guardada: ${base}`, savedPath);
+      } catch (err) {
+        notifyToast(`Error: ${err instanceof Error ? err.message : String(err)}`);
+      }
     };
 
     const doPin = () => {

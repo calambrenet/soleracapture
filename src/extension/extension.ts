@@ -146,6 +146,8 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       args.push('--audio');
     if (this.settings.get_boolean('record-mic-audio'))
       args.push('--mic');
+    if (this.settings.get_boolean('record-hdr-tonemap'))
+      args.push('--hdr-tonemap');
     if (this.defaultCursor())
       args.push('--cursor');
     this.spawnUiHelper(args);

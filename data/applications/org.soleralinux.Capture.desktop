@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=SoleraCapture
+GenericName=Screen Capture & Recorder
+GenericName[es]=Capturador y Grabador de Pantalla
+Comment=Instant screenshots, annotations, Live Text OCR, scrolling capture, and screen recording for Solera Linux
+Comment[es]=Capturas instantáneas, anotaciones, OCR Live Text, capturas con scroll y grabación de pantalla para Solera Linux
+Exec=soleracapture-shot --region
+Icon=camera-photo-symbolic
+Terminal=false
+Categories=Graphics;Utility;GTK;GNOME;
+Keywords=screenshot;capture;record;ocr;screen;solera;
+StartupNotify=false

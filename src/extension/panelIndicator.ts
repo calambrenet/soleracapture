@@ -4,6 +4,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import { t } from '../shared/i18n';
 
 export interface IndicatorCallbacks {
   onRegion: () => void;
@@ -42,17 +43,17 @@ export class PanelIndicator {
       btn.menu.addMenuItem(item);
     };
 
-    addAction('Capturar región (Print)', this.callbacks.onRegion);
-    addAction('Capturar ventana / ocluidas (Alt+Print)', this.callbacks.onWindow);
-    addAction('Capturar pantalla completa (Shift+Print)', this.callbacks.onScreen);
-    addAction('Captura con scroll (Ctrl+Shift+Print)', this.callbacks.onScroll);
-    addAction('Grabar pantalla / vídeo (Ctrl+Shift+Alt+R)', this.callbacks.onRecord);
-    addAction('Extraer texto OCR (Super+Shift+O)', this.callbacks.onOcr);
-    addAction('Selector de color (Super+Shift+C)', this.callbacks.onColor);
+    addAction(t('capture.region'), this.callbacks.onRegion);
+    addAction(t('capture.window'), this.callbacks.onWindow);
+    addAction(t('capture.screen'), this.callbacks.onScreen);
+    addAction(t('capture.scroll'), this.callbacks.onScroll);
+    addAction(t('capture.record'), this.callbacks.onRecord);
+    addAction(t('capture.ocr'), this.callbacks.onOcr);
+    addAction(t('capture.color'), this.callbacks.onColor);
 
     btn.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-    const openDirItem = new PopupMenu.PopupMenuItem('Abrir carpeta de capturas');
+    const openDirItem = new PopupMenu.PopupMenuItem(t('menu.openDir'));
     openDirItem.connect('activate', () => {
       const dir = this.callbacks.getSaveDir();
       const file = Gio.File.new_for_path(dir);
@@ -62,7 +63,7 @@ export class PanelIndicator {
     });
     btn.menu.addMenuItem(openDirItem);
 
-    const prefsItem = new PopupMenu.PopupMenuItem('Preferencias…');
+    const prefsItem = new PopupMenu.PopupMenuItem(t('menu.prefs'));
     prefsItem.connect('activate', () => this.callbacks.onPreferences());
     btn.menu.addMenuItem(prefsItem);
 

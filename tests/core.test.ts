@@ -20,7 +20,9 @@ import {
   hitTestAnnotation,
   translateAnnotation,
 } from '../src/ui/editor/model';
+import { t } from '../src/shared/i18n';
 import { exportAnnotatedPng } from '../src/ui/editor/render';
+import { convertExportColorMode, hasHeifEncoder, replaceExtension } from '../src/ui/hdr/export';
 import { formatSelectedWords, parseTesseractTsv, selectWordsInRect } from '../src/ui/ocr/engine';
 import { buildGstPipeline, isAnimatedFormat } from '../src/ui/recorder/engine';
 import { stitchFramesToPng } from '../src/ui/stitcher/stitch';
@@ -210,5 +212,37 @@ const gifPipe = buildGstPipeline(
 );
 assertEq(gifPipe.includes('pulsesrc'), false, 'animated gif pipeline omits audio tracks');
 assertEq(gifPipe.includes('matroskamux'), true, 'animated gif pipeline records temp MKV');
+
+// 12. Phase 6 HDR HEIC/AVIF export, HDR->SDR tonemap, and ES/EN i18n
+assertEq(replaceExtension('/tmp/shot.png', 'hdr-heic'), '/tmp/shot.heic', 'replaceExtension -> heic');
+assertEq(replaceExtension('/tmp/shot.png', 'hdr-avif'), '/tmp/shot.avif', 'replaceExtension -> avif');
+assertEq(t('capture.region', 'en'), 'Capture region (Print)', 'i18n EN');
+assertEq(t('capture.region', 'es'), 'Capturar región (Print)', 'i18n ES');
+
+const hdrPipe = buildGstPipeline(
+  99,
+  { format: 'mp4', fps: 30, desktopAudio: false, micAudio: false, hdrTonemap: true },
+  '/tmp/hdr.mp4',
+  el => el === 'x264enc',
+);
+assertEq(hdrPipe.includes('colorimetry=bt709'), true, 'hdrTonemap adds bt709 colorimetry caps');
+
+if (hasHeifEncoder()) {
+  const hdrSrc = GLib.build_filenamev([GLib.get_tmp_dir(), `sc-hdr-src-${Date.now()}.png`]);
+  const s = new Cairo.ImageSurface(Cairo.Format.ARGB32, 64, 64);
+  const cr = new Cairo.Context(s);
+  cr.setSourceRGBA(0.96, 0.62, 0.04, 1);
+  cr.rectangle(0, 0, 64, 64);
+  cr.fill();
+  cr.$dispose();
+  s.writeToPNG(hdrSrc);
+
+  const heicOut = convertExportColorMode(hdrSrc, hdrSrc, 'hdr-heic');
+  const avifOut = convertExportColorMode(hdrSrc, hdrSrc, 'hdr-avif');
+  assertEq(Gio.File.new_for_path(heicOut).query_exists(null), true, 'HDR HEIC file created');
+  assertEq(Gio.File.new_for_path(avifOut).query_exists(null), true, 'HDR AVIF file created');
+  for (const p of [hdrSrc, heicOut, avifOut])
+    Gio.File.new_for_path(p).delete(null);
+}
 
 print('ALL SOLERACAPTURE SELF-CHECKS PASSED');

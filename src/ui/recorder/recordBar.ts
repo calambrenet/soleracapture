@@ -15,6 +15,7 @@ export interface RecordBarOptions {
   desktopAudio: boolean;
   micAudio: boolean;
   micDevice: string;
+  hdrTonemap: boolean;
   outputPath: string;
   durationSec: number;
   autostart: boolean;
@@ -258,6 +259,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
         desktopAudio,
         micAudio: micAudio && mics.length > 0,
         micDevice: selectedMicDevice,
+        hdrTonemap: opts.hdrTonemap,
         outputPath: outPath,
         durationSec: opts.durationSec,
       };

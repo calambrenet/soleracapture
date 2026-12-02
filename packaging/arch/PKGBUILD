@@ -1,0 +1,53 @@
+pkgname=soleracapture
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Instant screenshots, occluded window capture, annotation editor, Live Text OCR, scrolling capture, and screen recording for Solera Linux (GNOME)"
+arch=('any')
+url="https://github.com/calambrenet/solera"
+license=('GPL-3.0-or-later')
+depends=(
+  'gnome-shell>=51'
+  'gjs>=1.90'
+  'gtk4'
+  'libadwaita'
+  'cairo'
+  'gdk-pixbuf2'
+  'libsoup3'
+  'pipewire'
+  'pipewire-pulse'
+  'libpulse'
+  'gstreamer'
+  'gst-plugins-base'
+  'gst-plugins-good'
+  'gst-plugins-bad'
+  'gst-plugins-ugly'
+  'gst-libav'
+  'gst-plugin-pipewire'
+  'ffmpeg'
+)
+optdepends=(
+  'tesseract: offline local OCR and macOS-style Live Text'
+  'tesseract-data-spa: Spanish language model for Tesseract OCR'
+  'tesseract-data-eng: English language model for Tesseract OCR'
+  'libheif: 10-bit HDR HEIC and AVIF screenshot export'
+)
+makedepends=(
+  'esbuild'
+  'typescript'
+  'glib2'
+)
+
+build() {
+  cd "$startdir/../.."
+  ./scripts/build.sh
+}
+
+check() {
+  cd "$startdir/../.."
+  gjs -m dist/tests/core.test.js
+}
+
+package() {
+  cd "$startdir/../.."
+  ./scripts/build.sh --no-typecheck --destdir "$pkgdir"
+}
