@@ -45,7 +45,23 @@ declare module 'gi://Gtk' {
   const Gtk: any;
   export default Gtk;
 }
+declare module 'gi://Gtk?version=4.0' {
+  const Gtk: any;
+  export default Gtk;
+}
+declare module 'gi://Gdk' {
+  const Gdk: any;
+  export default Gdk;
+}
+declare module 'gi://Gdk?version=4.0' {
+  const Gdk: any;
+  export default Gdk;
+}
 declare module 'gi://Adw' {
+  const Adw: any;
+  export default Adw;
+}
+declare module 'gi://Adw?version=1' {
   const Adw: any;
   export default Adw;
 }

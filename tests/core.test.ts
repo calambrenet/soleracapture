@@ -2,6 +2,9 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {
   atomicWriteBytes,
+  clampOpacity,
+  clampZoom,
+  computeThumbnailPosition,
   formatFilename,
   normalizeRect,
   parseShotArgs,
@@ -63,13 +66,29 @@ assertEq(
 // 6. parseShotArgs
 assertEq(
   parseShotArgs(['--window', '42', '--stdout', '--cursor']),
-  { mode: 'window', windowId: 42, includeCursor: true, stdout: true, outputPath: null },
+  { mode: 'window', windowId: 42, includeCursor: true, stdout: true, pin: false, outputPath: null },
   'parseShotArgs window with id and stdout',
 );
 assertEq(
   parseShotArgs(['-s', '-o', '/tmp/out.png']),
-  { mode: 'screen', windowId: 0, includeCursor: false, stdout: false, outputPath: '/tmp/out.png' },
+  { mode: 'screen', windowId: 0, includeCursor: false, stdout: false, pin: false, outputPath: '/tmp/out.png' },
   'parseShotArgs screen with output path',
+);
+assertEq(
+  parseShotArgs(['--region', '--pin']),
+  { mode: 'region', windowId: 0, includeCursor: false, stdout: false, pin: true, outputPath: null },
+  'parseShotArgs region with pin',
+);
+
+// 6b. Phase 2 pin/thumbnail helpers
+assertEq(clampZoom(0.1), 0.25, 'clampZoom lower bound');
+assertEq(clampZoom(9.5), 4.0, 'clampZoom upper bound');
+assertEq(clampOpacity(0.05), 0.2, 'clampOpacity lower bound');
+assertEq(clampOpacity(1.5), 1.0, 'clampOpacity upper bound');
+assertEq(
+  computeThumbnailPosition({ x: 0, y: 32, width: 1920, height: 1048 }, 300, 200, 20),
+  { x: 1600, y: 860 },
+  'computeThumbnailPosition bottom-right',
 );
 
 // 7. atomicWriteBytes roundtrip

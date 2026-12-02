@@ -28,7 +28,14 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
 
     addSwitch(captureGroup, 'copy-to-clipboard', 'Copiar automáticamente al portapapeles');
     addSwitch(captureGroup, 'save-to-file', 'Guardar archivo PNG automáticamente');
+    addSwitch(captureGroup, 'show-thumbnail', 'Mostrar miniatura flotante tras capturar');
     addSwitch(captureGroup, 'include-cursor', 'Incluir cursor del ratón por defecto');
+
+    const timeoutRow = Adw.SpinRow.new_with_range(0, 60, 1);
+    timeoutRow.set_title('Auto-cierre de miniatura (segundos, 0 = manual)');
+    settings.bind('thumbnail-timeout', timeoutRow, 'value', Gio.SettingsBindFlags.DEFAULT);
+    captureGroup.add(timeoutRow);
+
     page.add(captureGroup);
 
     const sysGroup = new Adw.PreferencesGroup({ title: 'Integración con GNOME' });

@@ -202,12 +202,20 @@ export function getEffectiveSaveDir(settings: any): string {
   return GLib.build_filenamev([pictures, 'Screenshots']);
 }
 
+function findUiBinary(): string | null {
+  const localBin = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'soleracapture-ui']);
+  if (GLib.file_test(localBin, GLib.FileTest.IS_EXECUTABLE))
+    return localBin;
+  return GLib.find_program_in_path('soleracapture-ui');
+}
+
 export function deliverCapture(pngBytes: any, settings: any, tempFile: boolean): string {
   if (tempFile)
     return atomicWriteBytes(createShmTempPath('soleracapture'), pngBytes);
 
   const copied = settings.get_boolean('copy-to-clipboard');
   const shouldSave = settings.get_boolean('save-to-file');
+  const showThumb = settings.get_boolean('show-thumbnail');
 
   if (copied)
     St.Clipboard.get_default().set_content(St.ClipboardType.CLIPBOARD, 'image/png', pngBytes);
@@ -221,6 +229,26 @@ export function deliverCapture(pngBytes: any, settings: any, tempFile: boolean):
       pictures,
     );
     atomicWriteBytes(savedPath, pngBytes);
+  }
+
+  const uiBin = showThumb ? findUiBinary() : null;
+  if (uiBin) {
+    const thumbPath = savedPath || atomicWriteBytes(createShmTempPath('soleracapture-thumb'), pngBytes);
+    const args = [
+      uiBin,
+      '--thumbnail',
+      thumbPath,
+      '--timeout',
+      String(settings.get_int('thumbnail-timeout')),
+    ];
+    if (!savedPath)
+      args.push('--temp');
+    try {
+      Gio.Subprocess.new(args, Gio.SubprocessFlags.NONE);
+      return savedPath;
+    } catch (err) {
+      logError(err, 'SoleraCapture: no se pudo lanzar soleracapture-ui');
+    }
   }
 
   if (savedPath && copied)

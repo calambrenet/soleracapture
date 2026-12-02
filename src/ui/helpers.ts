@@ -1,0 +1,96 @@
+import Gdk from 'gi://Gdk?version=4.0';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Gtk from 'gi://Gtk?version=4.0';
+
+const UI_CSS = `
+window.soleracapture-card {
+  background-color: rgba(20, 22, 26, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  color: #f3f4f6;
+}
+window.soleracapture-pin {
+  background-color: #14161a;
+  border: 2px solid rgba(245, 158, 11, 0.72);
+  border-radius: 8px;
+}
+.soleracapture-bar {
+  padding: 4px 6px;
+  background-color: rgba(16, 18, 22, 0.92);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom-left-radius: 11px;
+  border-bottom-right-radius: 11px;
+}
+.soleracapture-pill {
+  background-color: rgba(16, 18, 22, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  padding: 2px 6px;
+  margin: 8px;
+}
+.soleracapture-badge {
+  background-color: rgba(16, 18, 22, 0.86);
+  color: #f8fafc;
+  font-family: monospace;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 3px 8px;
+  margin: 8px;
+}
+.soleracapture-thumb-frame {
+  border-radius: 8px;
+  margin: 6px 6px 2px 6px;
+}
+`;
+
+export function installUiCss(): void {
+  const provider = new Gtk.CssProvider();
+  provider.load_from_string(UI_CSS);
+  const display = Gdk.Display.get_default();
+  if (display) {
+    Gtk.StyleContext.add_provider_for_display(
+      display,
+      provider,
+      Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+  }
+}
+
+export function copyTextureToClipboard(texture: any): void {
+  const display = Gdk.Display.get_default();
+  display?.get_clipboard().set_texture(texture);
+}
+
+export function attachFileDragSource(widget: any, imagePath: string, texture: any): void {
+  const drag = new Gtk.DragSource({ actions: Gdk.DragAction.COPY });
+  drag.connect('prepare', () => {
+    const file = Gio.File.new_for_path(imagePath);
+    const fileProvider = Gdk.ContentProvider.new_for_value(file);
+    const texProvider = Gdk.ContentProvider.new_for_value(texture);
+    return Gdk.ContentProvider.new_union([fileProvider, texProvider]);
+  });
+  drag.connect('drag-begin', (_src: any, gdkDrag: any) => {
+    drag.set_icon(texture, 0, 0);
+    void gdkDrag;
+  });
+  widget.add_controller(drag);
+}
+
+export function resolveUiBinary(): string {
+  const localBin = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'soleracapture-ui']);
+  if (GLib.file_test(localBin, GLib.FileTest.IS_EXECUTABLE))
+    return localBin;
+  return GLib.find_program_in_path('soleracapture-ui') || localBin;
+}
+
+export function spawnUi(args: string[]): void {
+  Gio.Subprocess.new([resolveUiBinary(), ...args], Gio.SubprocessFlags.NONE);
+}
+
+export function deleteFileQuietly(path: string): void {
+  try {
+    Gio.File.new_for_path(path).delete(null);
+  } catch {}
+}

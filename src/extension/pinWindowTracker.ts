@@ -1,0 +1,70 @@
+import GLib from 'gi://GLib';
+import {
+  computeThumbnailPosition,
+  PIN_WINDOW_PREFIX,
+  THUMB_WINDOW_PREFIX,
+} from '../shared/core';
+
+export class PinWindowTracker {
+  private createdId = 0;
+
+  enable(): void {
+    this.createdId = global.display.connect('window-created', (_d: any, metaWin: any) => {
+      this.inspectWindow(metaWin);
+    });
+  }
+
+  disable(): void {
+    if (this.createdId) {
+      global.display.disconnect(this.createdId);
+      this.createdId = 0;
+    }
+  }
+
+  private inspectWindow(metaWin: any): void {
+    const title = metaWin.get_title?.() || '';
+    if (this.applyIfMatching(metaWin, title))
+      return;
+
+    // Title may arrive one tick after window-created on Wayland
+    const titleId = metaWin.connect('notify::title', () => {
+      if (this.applyIfMatching(metaWin, metaWin.get_title?.() || ''))
+        metaWin.disconnect(titleId);
+    });
+    const unmanagedId = metaWin.connect('unmanaged', () => {
+      try {
+        metaWin.disconnect(titleId);
+      } catch {}
+      metaWin.disconnect(unmanagedId);
+    });
+  }
+
+  private applyIfMatching(metaWin: any, title: string): boolean {
+    const isPin = title.startsWith(PIN_WINDOW_PREFIX);
+    const isThumb = title.startsWith(THUMB_WINDOW_PREFIX);
+    if (!isPin && !isThumb)
+      return false;
+
+    metaWin.make_above();
+    metaWin.stick();
+
+    if (isThumb) {
+      // Position thumbnail at bottom-right of current monitor once its frame size is known
+      GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+        try {
+          const monIdx = global.display.get_current_monitor();
+          const wa = metaWin.get_work_area_for_monitor(monIdx);
+          const frame = metaWin.get_frame_rect();
+          const pos = computeThumbnailPosition(
+            { x: wa.x, y: wa.y, width: wa.width, height: wa.height },
+            frame.width || 316,
+            frame.height || 235,
+          );
+          metaWin.move_frame(false, pos.x, pos.y);
+        } catch {}
+        return GLib.SOURCE_REMOVE;
+      });
+    }
+    return true;
+  }
+}

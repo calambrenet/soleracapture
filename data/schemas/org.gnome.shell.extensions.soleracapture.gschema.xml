@@ -22,6 +22,14 @@
       <default>true</default>
       <summary>Guardar automáticamente en archivo</summary>
     </key>
+    <key name="show-thumbnail" type="b">
+      <default>true</default>
+      <summary>Mostrar miniatura flotante tras capturar</summary>
+    </key>
+    <key name="thumbnail-timeout" type="i">
+      <default>6</default>
+      <summary>Segundos antes de ocultar la miniatura (0 = manual)</summary>
+    </key>
     <key name="replace-gnome-keybindings" type="b">
       <default>true</default>
       <summary>Reemplazar atajos nativos de captura de GNOME</summary>

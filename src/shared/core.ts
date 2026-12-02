@@ -49,11 +49,15 @@ export interface WindowInfo {
   isOccluded: boolean;
 }
 
+export const PIN_WINDOW_PREFIX = 'SoleraCapturePin:';
+export const THUMB_WINDOW_PREFIX = 'SoleraCaptureThumb:';
+
 export interface ShotCliOptions {
   mode: 'region' | 'screen' | 'window' | 'list-windows' | 'color' | 'help';
   windowId: number;
   includeCursor: boolean;
   stdout: boolean;
+  pin: boolean;
   outputPath: string | null;
 }
 
@@ -143,12 +147,33 @@ export function atomicWriteBytes(filePath: string, bytes: any): string {
   return filePath;
 }
 
+export function clampZoom(scale: number): number {
+  return Math.max(0.25, Math.min(4.0, Math.round(scale * 100) / 100));
+}
+
+export function clampOpacity(opacity: number): number {
+  return Math.max(0.2, Math.min(1.0, Math.round(opacity * 100) / 100));
+}
+
+export function computeThumbnailPosition(
+  workArea: Rect,
+  thumbWidth: number,
+  thumbHeight: number,
+  margin = 20,
+): { x: number; y: number } {
+  return {
+    x: Math.max(workArea.x, workArea.x + workArea.width - thumbWidth - margin),
+    y: Math.max(workArea.y, workArea.y + workArea.height - thumbHeight - margin),
+  };
+}
+
 export function parseShotArgs(args: string[]): ShotCliOptions {
   const opts: ShotCliOptions = {
     mode: 'region',
     windowId: 0,
     includeCursor: false,
     stdout: false,
+    pin: false,
     outputPath: null,
   };
 
@@ -175,6 +200,8 @@ export function parseShotArgs(args: string[]): ShotCliOptions {
       opts.includeCursor = true;
     } else if (arg === '--stdout') {
       opts.stdout = true;
+    } else if (arg === '--pin' || arg === '-p') {
+      opts.pin = true;
     } else if (arg === '--output' || arg === '-o') {
       const next = args[i + 1];
       if (!next)

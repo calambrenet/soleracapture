@@ -13,6 +13,7 @@ import {
 import { CaptureDBusService, CaptureServiceBackend } from './dbusService';
 import { KeybindingManager } from './keybindings';
 import { PanelIndicator } from './panelIndicator';
+import { PinWindowTracker } from './pinWindowTracker';
 import { OverlayMode, SelectionOverlay } from './selectionOverlay';
 
 export default class SoleraCaptureExtension extends Extension implements CaptureServiceBackend {
@@ -20,6 +21,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   private keybindings: KeybindingManager | null = null;
   private indicator: PanelIndicator | null = null;
   private dbus: CaptureDBusService | null = null;
+  private pinTracker: PinWindowTracker | null = null;
   private activeOverlay: SelectionOverlay | null = null;
 
   enable(): void {
@@ -49,11 +51,16 @@ export default class SoleraCaptureExtension extends Extension implements Capture
 
     this.dbus = new CaptureDBusService(this);
     this.dbus.enable();
+
+    this.pinTracker = new PinWindowTracker();
+    this.pinTracker.enable();
   }
 
   disable(): void {
     this.activeOverlay?.close();
     this.activeOverlay = null;
+    this.pinTracker?.disable();
+    this.pinTracker = null;
     this.dbus?.disable();
     this.dbus = null;
     this.indicator?.disable();
