@@ -65,9 +65,17 @@ declare module 'gi://Adw?version=1' {
   const Adw: any;
   export default Adw;
 }
+declare module 'cairo' {
+  const Cairo: any;
+  export default Cairo;
+}
 declare module 'gi://Cairo' {
   const Cairo: any;
   export default Cairo;
+}
+declare module 'gi://GdkPixbuf' {
+  const GdkPixbuf: any;
+  export default GdkPixbuf;
 }
 declare module 'gi://Graphene' {
   const Graphene: any;

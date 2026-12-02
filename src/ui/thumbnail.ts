@@ -92,6 +92,27 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
       return btn;
     };
 
+    const launchChildMode = (flag: '--editor' | '--pin') => {
+      let targetPath = opts.imagePath;
+      const args: string[] = [flag];
+      if (opts.isTemp) {
+        targetPath = createShmTempPath(flag === '--pin' ? 'soleracapture-pin' : 'soleracapture-edit');
+        Gio.File.new_for_path(opts.imagePath).copy(
+          Gio.File.new_for_path(targetPath),
+          Gio.FileCopyFlags.OVERWRITE,
+          null,
+          null,
+        );
+        args.push(targetPath, '--temp');
+      } else {
+        args.push(targetPath);
+      }
+      spawnUi(args);
+      win.close();
+    };
+
+    addBtn('document-edit-symbolic', 'Editar y anotar', () => launchChildMode('--editor'));
+
     addBtn('edit-copy-symbolic', 'Copiar al portapapeles', btn => {
       copyTextureToClipboard(texture);
       btn.set_icon_name('emblem-ok-symbolic');
@@ -101,25 +122,7 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
       });
     });
 
-    addBtn('view-pin-symbolic', 'Fijar en pantalla (Pin)', () => {
-      let pinPath = opts.imagePath;
-      const pinArgs = ['--pin'];
-      if (opts.isTemp) {
-        // Clone temp capture so closing thumbnail does not delete the pin's file
-        pinPath = createShmTempPath('soleracapture-pin');
-        Gio.File.new_for_path(opts.imagePath).copy(
-          Gio.File.new_for_path(pinPath),
-          Gio.FileCopyFlags.OVERWRITE,
-          null,
-          null,
-        );
-        pinArgs.push(pinPath, '--temp');
-      } else {
-        pinArgs.push(pinPath);
-      }
-      spawnUi(pinArgs);
-      win.close();
-    });
+    addBtn('view-pin-symbolic', 'Fijar en pantalla (Pin)', () => launchChildMode('--pin'));
 
     if (!opts.isTemp) {
       addBtn('document-open-symbolic', 'Abrir imagen', () => {

@@ -6,6 +6,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 import {
   clampOpacity,
   clampZoom,
+  createShmTempPath,
   PIN_WINDOW_PREFIX,
   resolveSavePath,
 } from '../shared/core';
@@ -14,6 +15,7 @@ import {
   copyTextureToClipboard,
   deleteFileQuietly,
   installUiCss,
+  spawnUi,
 } from './helpers';
 
 export interface PinOptions {
@@ -117,6 +119,22 @@ export function runPinApp(opts: PinOptions): number {
       pill.append(btn);
     };
 
+    const openInEditor = () => {
+      if (opts.isTemp) {
+        const cloned = createShmTempPath('soleracapture-edit');
+        Gio.File.new_for_path(opts.imagePath).copy(
+          Gio.File.new_for_path(cloned),
+          Gio.FileCopyFlags.OVERWRITE,
+          null,
+          null,
+        );
+        spawnUi(['--editor', cloned, '--temp']);
+      } else {
+        spawnUi(['--editor', opts.imagePath]);
+      }
+    };
+
+    addPillBtn('document-edit-symbolic', 'Editar (E)', openInEditor);
     addPillBtn('edit-copy-symbolic', 'Copiar (Ctrl+C)', () => {
       copyTextureToClipboard(texture);
       flashBadge('Copiado');
@@ -176,6 +194,10 @@ export function runPinApp(opts: PinOptions): number {
       }
       if (ctrl && (keyval === Gdk.KEY_s || keyval === Gdk.KEY_S)) {
         saveCopy();
+        return true;
+      }
+      if (keyval === Gdk.KEY_e || keyval === Gdk.KEY_E) {
+        openInEditor();
         return true;
       }
       if (keyval === Gdk.KEY_1) {

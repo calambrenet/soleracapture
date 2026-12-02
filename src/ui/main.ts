@@ -1,15 +1,17 @@
 import * as system from 'system';
+import { runEditorApp } from './editor/editorWindow';
 import { runPinApp } from './pin';
 import { runThumbnailApp } from './thumbnail';
 
 const USAGE = `Uso: soleracapture-ui <modo> <imagen.png> [opciones]
   --thumbnail <ruta>    Muestra la miniatura flotante post-captura
+  --editor <ruta>       Abre el editor de anotaciones y marcas de agua
   --pin <ruta>          Fija la imagen como ventana flotante siempre encima
   --timeout <seg>       Segundos antes de ocultar la miniatura (defecto: 6)
   --temp                Elimina la imagen temporal al cerrar`;
 
 function main(): number {
-  let mode: 'thumbnail' | 'pin' | 'help' = 'help';
+  let mode: 'thumbnail' | 'editor' | 'pin' | 'help' = 'help';
   let imagePath = '';
   let timeoutSec = 6;
   let isTemp = false;
@@ -18,6 +20,9 @@ function main(): number {
     const arg = ARGV[i];
     if (arg === '--thumbnail') {
       mode = 'thumbnail';
+      imagePath = ARGV[++i] || '';
+    } else if (arg === '--editor') {
+      mode = 'editor';
       imagePath = ARGV[++i] || '';
     } else if (arg === '--pin') {
       mode = 'pin';
@@ -38,6 +43,8 @@ function main(): number {
 
   if (mode === 'thumbnail')
     return runThumbnailApp({ imagePath, timeoutSec, isTemp });
+  if (mode === 'editor')
+    return runEditorApp({ imagePath, isTemp });
 
   return runPinApp({ imagePath, isTemp });
 }

@@ -24,6 +24,7 @@ COMMON_FLAGS=(
   --target=es2022
   --external:gi://*
   --external:resource://*
+  --external:cairo
   --external:system
   --external:gettext
 )

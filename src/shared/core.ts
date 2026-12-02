@@ -58,6 +58,7 @@ export interface ShotCliOptions {
   includeCursor: boolean;
   stdout: boolean;
   pin: boolean;
+  editor: boolean;
   outputPath: string | null;
 }
 
@@ -174,6 +175,7 @@ export function parseShotArgs(args: string[]): ShotCliOptions {
     includeCursor: false,
     stdout: false,
     pin: false,
+    editor: false,
     outputPath: null,
   };
 
@@ -202,6 +204,8 @@ export function parseShotArgs(args: string[]): ShotCliOptions {
       opts.stdout = true;
     } else if (arg === '--pin' || arg === '-p') {
       opts.pin = true;
+    } else if (arg === '--editor' || arg === '-e') {
+      opts.editor = true;
     } else if (arg === '--output' || arg === '-o') {
       const next = args[i + 1];
       if (!next)

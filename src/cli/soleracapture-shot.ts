@@ -15,6 +15,7 @@ const USAGE = `Uso: soleracapture-shot [opciones]
   -l, --list-windows    Lista ventanas capturables en JSON
   -c, --color           Selector interactivo de color (#HEX)
   -p, --pin             Fija la captura en pantalla como tarjeta flotante (Pin)
+  -e, --editor          Abre la captura directamente en el editor de anotaciones
       --cursor          Incluir cursor del ratón
       --stdout          Escribe el PNG resultante por stdout (para pipelines)
   -o, --output <ruta>   Guarda el PNG en la ruta indicada
@@ -62,7 +63,7 @@ function main(): void {
     return;
   }
 
-  const useTemp = opts.stdout || opts.outputPath !== null || opts.pin;
+  const useTemp = opts.stdout || opts.outputPath !== null || opts.pin || opts.editor;
   let path = '';
   if (opts.mode === 'screen') {
     path = callDBus('CaptureScreen', new GLib.Variant('(bb)', [opts.includeCursor, useTemp]));
@@ -78,7 +79,8 @@ function main(): void {
   if (!path)
     system.exit(1);
 
-  if (opts.pin) {
+  if (opts.pin || opts.editor) {
+    const uiFlag = opts.editor ? '--editor' : '--pin';
     const localUi = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'soleracapture-ui']);
     const uiBin = GLib.file_test(localUi, GLib.FileTest.IS_EXECUTABLE)
       ? localUi
@@ -90,10 +92,10 @@ function main(): void {
       try {
         Gio.File.new_for_path(path).delete(null);
       } catch {}
-      Gio.Subprocess.new([uiBin, '--pin', opts.outputPath], Gio.SubprocessFlags.NONE);
+      Gio.Subprocess.new([uiBin, uiFlag, opts.outputPath], Gio.SubprocessFlags.NONE);
       print(opts.outputPath);
     } else {
-      Gio.Subprocess.new([uiBin, '--pin', path, '--temp'], Gio.SubprocessFlags.NONE);
+      Gio.Subprocess.new([uiBin, uiFlag, path, '--temp'], Gio.SubprocessFlags.NONE);
     }
     return;
   }

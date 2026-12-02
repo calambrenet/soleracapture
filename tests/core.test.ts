@@ -1,3 +1,4 @@
+import Cairo from 'cairo';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {
@@ -12,6 +13,14 @@ import {
   resolveSavePath,
   rgbToHex,
 } from '../src/shared/core';
+import {
+  cloneData,
+  createInitialEditorState,
+  EditorHistory,
+  hitTestAnnotation,
+  translateAnnotation,
+} from '../src/ui/editor/model';
+import { exportAnnotatedPng } from '../src/ui/editor/render';
 
 function assertEq(actual: unknown, expected: unknown, label: string): void {
   const a = JSON.stringify(actual);
@@ -66,18 +75,23 @@ assertEq(
 // 6. parseShotArgs
 assertEq(
   parseShotArgs(['--window', '42', '--stdout', '--cursor']),
-  { mode: 'window', windowId: 42, includeCursor: true, stdout: true, pin: false, outputPath: null },
+  { mode: 'window', windowId: 42, includeCursor: true, stdout: true, pin: false, editor: false, outputPath: null },
   'parseShotArgs window with id and stdout',
 );
 assertEq(
   parseShotArgs(['-s', '-o', '/tmp/out.png']),
-  { mode: 'screen', windowId: 0, includeCursor: false, stdout: false, pin: false, outputPath: '/tmp/out.png' },
+  { mode: 'screen', windowId: 0, includeCursor: false, stdout: false, pin: false, editor: false, outputPath: '/tmp/out.png' },
   'parseShotArgs screen with output path',
 );
 assertEq(
   parseShotArgs(['--region', '--pin']),
-  { mode: 'region', windowId: 0, includeCursor: false, stdout: false, pin: true, outputPath: null },
+  { mode: 'region', windowId: 0, includeCursor: false, stdout: false, pin: true, editor: false, outputPath: null },
   'parseShotArgs region with pin',
+);
+assertEq(
+  parseShotArgs(['--region', '--editor']),
+  { mode: 'region', windowId: 0, includeCursor: false, stdout: false, pin: false, editor: true, outputPath: null },
+  'parseShotArgs region with editor',
 );
 
 // 6b. Phase 2 pin/thumbnail helpers
@@ -101,4 +115,33 @@ assertEq(ok, true, 'atomicWriteBytes readable');
 assertEq(Array.from(readBack), Array.from(payload), 'atomicWriteBytes exact bytes');
 file.delete(null);
 
-print('ALL SOLERACAPTURE PHASE 1 SELF-CHECKS PASSED');
+// 8. Phase 3 editor history, hit-test, translate, and Cairo PNG export
+const hist = new EditorHistory(createInitialEditorState());
+assertEq(hist.canUndo(), false, 'initial history cannot undo');
+const s1 = cloneData(hist.current);
+s1.annotations.push(
+  { id: 1, kind: 'arrow', x1: 10, y1: 10, x2: 80, y2: 60, color: '#EF4444', strokeWidth: 4 },
+  { id: 2, kind: 'counter', x: 100, y: 80, num: 1, color: '#F59E0B', radius: 14 },
+  { id: 3, kind: 'mosaic', x: 20, y: 20, width: 40, height: 30, blockSize: 8, blur: false },
+  { id: 4, kind: 'spotlight', x: 10, y: 10, width: 120, height: 90 },
+);
+s1.watermark.preset = 'activate-solera';
+s1.crop = { x: 10, y: 10, width: 140, height: 100 };
+hist.push(s1);
+assertEq(hist.canUndo(), true, 'history can undo after push');
+assertEq(hitTestAnnotation(hist.current.annotations, 100, 80)?.id, 2, 'hitTest finds counter');
+const moved = translateAnnotation(hist.current.annotations[1], 15, -10);
+assertEq(moved.kind === 'counter' ? [moved.x, moved.y] : null, [115, 70], 'translateAnnotation moves counter');
+hist.undo();
+assertEq(hist.current.annotations.length, 0, 'undo restores initial state');
+hist.redo();
+assertEq(hist.current.annotations.length, 4, 'redo restores annotated state');
+
+const baseSurf = new Cairo.ImageSurface(Cairo.Format.ARGB32, 200, 150);
+const outPng = GLib.build_filenamev([GLib.get_tmp_dir(), `soleracapture-edit-test-${Date.now()}.png`]);
+exportAnnotatedPng(baseSurf, hist.current, outPng, null);
+const readSurf = Cairo.ImageSurface.createFromPNG(outPng);
+assertEq([readSurf.getWidth(), readSurf.getHeight()], [140, 100], 'exported PNG matches crop size');
+Gio.File.new_for_path(outPng).delete(null);
+
+print('ALL SOLERACAPTURE SELF-CHECKS PASSED');
