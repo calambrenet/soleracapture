@@ -1,0 +1,39 @@
+.soleracapture-hud {
+    background-color: rgba(20, 22, 26, 0.88);
+    color: #f3f4f6;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+.soleracapture-loupe {
+    background-color: rgba(18, 20, 24, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+    padding: 8px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+
+.soleracapture-loupe-label {
+    color: #f8fafc;
+    font-family: monospace;
+    font-size: 12px;
+    padding-top: 6px;
+}
+
+.soleracapture-swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    margin-right: 6px;
+}
+
+.soleracapture-window-box {
+    border: 2px solid #f59e0b;
+    background-color: rgba(245, 158, 11, 0.12);
+    border-radius: 8px;
+}

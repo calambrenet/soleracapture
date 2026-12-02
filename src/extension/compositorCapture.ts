@@ -1,0 +1,234 @@
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {
+  atomicWriteBytes,
+  createShmTempPath,
+  Rect,
+  rectsIntersect,
+  resolveSavePath,
+  rgbToHex,
+  WindowInfo,
+} from '../shared/core';
+
+export interface FrozenStage {
+  content: any;
+  texture: any;
+  scale: number;
+  width: number;
+  height: number;
+}
+
+export interface CapturedWindowEntry extends WindowInfo {
+  actor: any;
+}
+
+const VALID_WINDOW_TYPES = new Set([
+  Meta.WindowType.NORMAL,
+  Meta.WindowType.DIALOG,
+  Meta.WindowType.UTILITY,
+]);
+
+export function captureFrozenStage(): Promise<FrozenStage> {
+  return new Promise((resolve, reject) => {
+    const shooter = new Shell.Screenshot();
+    shooter.screenshot_stage_to_content((_src: any, res: any) => {
+      try {
+        const [content, scale] = shooter.screenshot_stage_to_content_finish(res);
+        const texture = content.get_texture();
+        resolve({
+          content,
+          texture,
+          scale: scale || 1,
+          width: global.stage.width,
+          height: global.stage.height,
+        });
+      } catch (err) {
+        reject(err);
+      }
+    });
+  });
+}
+
+export function listCaptureWindows(): CapturedWindowEntry[] {
+  const actors: any[] = global.get_window_actors();
+  const activeWs = global.workspace_manager.get_active_workspace_index();
+  const result: CapturedWindowEntry[] = [];
+  const aboveRects: Array<{ rect: Rect; ws: number }> = [];
+
+  // Iterate top-to-bottom so we can mark windows covered by higher windows
+  for (let i = actors.length - 1; i >= 0; i--) {
+    const actor = actors[i];
+    const metaWin = actor.get_meta_window?.();
+    if (!metaWin || metaWin.is_skip_taskbar() || metaWin.minimized)
+      continue;
+    if (!VALID_WINDOW_TYPES.has(metaWin.get_window_type()))
+      continue;
+
+    const frame = metaWin.get_frame_rect();
+    if (frame.width < 10 || frame.height < 10)
+      continue;
+
+    const ws = metaWin.get_workspace()?.index() ?? activeWs;
+    const rect: Rect = {
+      x: frame.x,
+      y: frame.y,
+      width: frame.width,
+      height: frame.height,
+    };
+
+    const isOccluded = aboveRects.some(
+      upper => upper.ws === ws && rectsIntersect(rect, upper.rect),
+    );
+    aboveRects.push({ rect, ws });
+
+    result.push({
+      id: metaWin.get_id(),
+      title: metaWin.get_title() || metaWin.get_wm_class() || `Ventana ${metaWin.get_id()}`,
+      wmClass: metaWin.get_wm_class() || '',
+      rect,
+      workspaceIndex: ws,
+      isOccluded,
+      actor,
+    });
+  }
+
+  return result;
+}
+
+export function compositeTextureToPng(
+  texture: any,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  scale: number,
+): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const stream = Gio.MemoryOutputStream.new_resizable();
+    const px = Math.max(0, Math.round(x * scale));
+    const py = Math.max(0, Math.round(y * scale));
+    const pw = Math.max(1, Math.round(width * scale));
+    const ph = Math.max(1, Math.round(height * scale));
+
+    Shell.Screenshot.composite_to_stream(
+      texture,
+      px,
+      py,
+      pw,
+      ph,
+      scale,
+      null,
+      0,
+      0,
+      1,
+      stream,
+      (_src: any, res: any) => {
+        try {
+          Shell.Screenshot.composite_to_stream_finish(res);
+          stream.close(null);
+          resolve(stream.steal_as_bytes());
+        } catch (err) {
+          reject(err);
+        }
+      },
+    );
+  });
+}
+
+export function captureWindowActor(actor: any): Promise<any> {
+  // paint_to_content renders the actor offscreen, capturing even occluded windows cleanly
+  const content = actor.paint_to_content(null);
+  const texture = content?.get_texture?.();
+  if (!texture)
+    return Promise.reject(new Error('No se pudo obtener la textura de la ventana'));
+
+  return compositeTextureToPng(
+    texture,
+    0,
+    0,
+    texture.get_width(),
+    texture.get_height(),
+    1,
+  );
+}
+
+export function captureDirectScreen(includeCursor: boolean): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const shooter = new Shell.Screenshot();
+    const stream = Gio.MemoryOutputStream.new_resizable();
+    shooter.screenshot(includeCursor, stream, (_src: any, res: any) => {
+      try {
+        shooter.screenshot_finish(res);
+        stream.close(null);
+        resolve(stream.steal_as_bytes());
+      } catch (err) {
+        reject(err);
+      }
+    });
+  });
+}
+
+export function pickColorAt(x: number, y: number): Promise<{ r: number; g: number; b: number; hex: string }> {
+  return new Promise((resolve, reject) => {
+    const shooter = new Shell.Screenshot();
+    shooter.pick_color(Math.round(x), Math.round(y), (_src: any, res: any) => {
+      try {
+        const raw = shooter.pick_color_finish(res);
+        const color = Array.isArray(raw) ? raw[1] : raw;
+        const r = color?.red ?? 0;
+        const g = color?.green ?? 0;
+        const b = color?.blue ?? 0;
+        resolve({ r, g, b, hex: rgbToHex(r, g, b) });
+      } catch (err) {
+        reject(err);
+      }
+    });
+  });
+}
+
+export function copyTextToClipboard(text: string): void {
+  St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
+}
+
+export function getEffectiveSaveDir(settings: any): string {
+  const custom = (settings.get_string('save-dir') as string).trim();
+  if (custom)
+    return custom;
+  const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir();
+  return GLib.build_filenamev([pictures, 'Screenshots']);
+}
+
+export function deliverCapture(pngBytes: any, settings: any, tempFile: boolean): string {
+  if (tempFile)
+    return atomicWriteBytes(createShmTempPath('soleracapture'), pngBytes);
+
+  const copied = settings.get_boolean('copy-to-clipboard');
+  const shouldSave = settings.get_boolean('save-to-file');
+
+  if (copied)
+    St.Clipboard.get_default().set_content(St.ClipboardType.CLIPBOARD, 'image/png', pngBytes);
+
+  let savedPath = '';
+  if (shouldSave) {
+    const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir();
+    savedPath = resolveSavePath(
+      settings.get_string('save-dir'),
+      settings.get_string('filename-template'),
+      pictures,
+    );
+    atomicWriteBytes(savedPath, pngBytes);
+  }
+
+  if (savedPath && copied)
+    Main.notify('SoleraCapture', `Copiada al portapapeles y guardada en ${GLib.path_get_basename(savedPath)}`);
+  else if (savedPath)
+    Main.notify('SoleraCapture', `Guardada en ${GLib.path_get_basename(savedPath)}`);
+  else if (copied)
+    Main.notify('SoleraCapture', 'Captura copiada al portapapeles');
+
+  return savedPath;
+}

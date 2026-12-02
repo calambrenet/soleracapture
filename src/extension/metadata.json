@@ -1,0 +1,8 @@
+{
+  "uuid": "soleracapture@soleralinux.org",
+  "name": "SoleraCapture",
+  "description": "Capturas de pantalla instantáneas con estado congelado, ventanas ocluidas, lupa y CLI para Solera Linux (GNOME).",
+  "shell-version": ["47", "48", "49", "50", "51"],
+  "settings-schema": "org.gnome.shell.extensions.soleracapture",
+  "url": "https://github.com/calambrenet/solera"
+}

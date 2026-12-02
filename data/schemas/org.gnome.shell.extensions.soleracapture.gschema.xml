@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.soleracapture" path="/org/gnome/shell/extensions/soleracapture/">
+    <key name="save-dir" type="s">
+      <default>''</default>
+      <summary>Directorio de guardado</summary>
+      <description>Vacío usa Imágenes/Capturas de pantalla.</description>
+    </key>
+    <key name="filename-template" type="s">
+      <default>'SoleraCapture_%Y-%m-%d_%H-%M-%S.png'</default>
+      <summary>Plantilla de nombre de archivo</summary>
+    </key>
+    <key name="include-cursor" type="b">
+      <default>false</default>
+      <summary>Incluir cursor en las capturas</summary>
+    </key>
+    <key name="copy-to-clipboard" type="b">
+      <default>true</default>
+      <summary>Copiar automáticamente al portapapeles</summary>
+    </key>
+    <key name="save-to-file" type="b">
+      <default>true</default>
+      <summary>Guardar automáticamente en archivo</summary>
+    </key>
+    <key name="replace-gnome-keybindings" type="b">
+      <default>true</default>
+      <summary>Reemplazar atajos nativos de captura de GNOME</summary>
+    </key>
+    <key name="saved-gnome-keybindings" type="s">
+      <default>''</default>
+      <summary>Respaldo JSON de los atajos originales de GNOME</summary>
+    </key>
+    <key name="shortcut-region" type="as">
+      <default>['Print']</default>
+      <summary>Atajo para capturar región</summary>
+    </key>
+    <key name="shortcut-screen" type="as">
+      <default>['&lt;Shift&gt;Print']</default>
+      <summary>Atajo para capturar pantalla completa</summary>
+    </key>
+    <key name="shortcut-window" type="as">
+      <default>['&lt;Alt&gt;Print']</default>
+      <summary>Atajo para capturar ventana</summary>
+    </key>
+    <key name="shortcut-color" type="as">
+      <default>['&lt;Super&gt;&lt;Shift&gt;c']</default>
+      <summary>Atajo para selector de color</summary>
+    </key>
+  </schema>
+</schemalist>

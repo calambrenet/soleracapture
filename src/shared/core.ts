@@ -1,0 +1,189 @@
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+
+export const DBUS_NAME = 'org.soleralinux.Capture.Shell';
+export const DBUS_PATH = '/org/soleralinux/Capture/Shell';
+
+export const DBUS_IFACE_XML = `
+<node>
+  <interface name="${DBUS_NAME}">
+    <method name="CaptureRegion">
+      <arg type="b" direction="in" name="includeCursor"/>
+      <arg type="b" direction="in" name="tempFile"/>
+      <arg type="s" direction="out" name="path"/>
+    </method>
+    <method name="CaptureScreen">
+      <arg type="b" direction="in" name="includeCursor"/>
+      <arg type="b" direction="in" name="tempFile"/>
+      <arg type="s" direction="out" name="path"/>
+    </method>
+    <method name="CaptureWindow">
+      <arg type="u" direction="in" name="windowId"/>
+      <arg type="b" direction="in" name="includeCursor"/>
+      <arg type="b" direction="in" name="tempFile"/>
+      <arg type="s" direction="out" name="path"/>
+    </method>
+    <method name="ListWindows">
+      <arg type="s" direction="out" name="windowsJson"/>
+    </method>
+    <method name="PickColor">
+      <arg type="s" direction="out" name="hex"/>
+    </method>
+  </interface>
+</node>
+`;
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface WindowInfo {
+  id: number;
+  title: string;
+  wmClass: string;
+  rect: Rect;
+  workspaceIndex: number;
+  isOccluded: boolean;
+}
+
+export interface ShotCliOptions {
+  mode: 'region' | 'screen' | 'window' | 'list-windows' | 'color' | 'help';
+  windowId: number;
+  includeCursor: boolean;
+  stdout: boolean;
+  outputPath: string | null;
+}
+
+export function normalizeRect(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  maxWidth: number,
+  maxHeight: number,
+): Rect {
+  const left = Math.max(0, Math.min(Math.round(x1), Math.round(x2)));
+  const top = Math.max(0, Math.min(Math.round(y1), Math.round(y2)));
+  const right = Math.min(maxWidth, Math.max(Math.round(x1), Math.round(x2)));
+  const bottom = Math.min(maxHeight, Math.max(Math.round(y1), Math.round(y2)));
+  return {
+    x: left,
+    y: top,
+    width: Math.max(0, right - left),
+    height: Math.max(0, bottom - top),
+  };
+}
+
+export function rectsIntersect(a: Rect, b: Rect): boolean {
+  return (
+    a.x < b.x + b.width &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.height &&
+    a.y + a.height > b.y
+  );
+}
+
+export function rgbToHex(r: number, g: number, b: number): string {
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  const hex = (v: number) => clamp(v).toString(16).padStart(2, '0').toUpperCase();
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
+}
+
+export function formatFilename(template: string, date: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const raw = (template || 'SoleraCapture_%Y-%m-%d_%H-%M-%S.png')
+    .replaceAll('%Y', String(date.getFullYear()))
+    .replaceAll('%m', pad(date.getMonth() + 1))
+    .replaceAll('%d', pad(date.getDate()))
+    .replaceAll('%H', pad(date.getHours()))
+    .replaceAll('%M', pad(date.getMinutes()))
+    .replaceAll('%S', pad(date.getSeconds()));
+  // Prevent path traversal in user-edited filename templates
+  const clean = raw.replaceAll('/', '_').replaceAll('\\', '_').replace(/^\.+/, '');
+  return clean.endsWith('.png') ? clean : `${clean}.png`;
+}
+
+export function resolveSavePath(
+  saveDir: string,
+  template: string,
+  defaultPicturesDir: string,
+  date: Date = new Date(),
+): string {
+  const baseDir = saveDir.trim()
+    ? saveDir.trim()
+    : GLib.build_filenamev([defaultPicturesDir, 'Screenshots']);
+  return GLib.build_filenamev([baseDir, formatFilename(template, date)]);
+}
+
+export function createShmTempPath(prefix = 'soleracapture'): string {
+  const base = GLib.file_test('/dev/shm', GLib.FileTest.IS_DIR)
+    ? '/dev/shm'
+    : GLib.get_tmp_dir();
+  const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+  return GLib.build_filenamev([base, `${prefix}-${stamp}.png`]);
+}
+
+export function atomicWriteBytes(filePath: string, bytes: any): string {
+  const file = Gio.File.new_for_path(filePath);
+  const parent = file.get_parent();
+  if (parent && !parent.query_exists(null))
+    parent.make_directory_with_parents(null);
+
+  // Gio.File.replace_contents writes to a temp file and renames atomically
+  file.replace_contents(
+    bytes.toArray ? bytes.toArray() : bytes,
+    null,
+    false,
+    Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION,
+    null,
+  );
+  return filePath;
+}
+
+export function parseShotArgs(args: string[]): ShotCliOptions {
+  const opts: ShotCliOptions = {
+    mode: 'region',
+    windowId: 0,
+    includeCursor: false,
+    stdout: false,
+    outputPath: null,
+  };
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '-h' || arg === '--help') {
+      opts.mode = 'help';
+    } else if (arg === '--region' || arg === '-r') {
+      opts.mode = 'region';
+    } else if (arg === '--screen' || arg === '-s') {
+      opts.mode = 'screen';
+    } else if (arg === '--window' || arg === '-w') {
+      opts.mode = 'window';
+      const next = args[i + 1];
+      if (next && /^\d+$/.test(next)) {
+        opts.windowId = Number(next);
+        i++;
+      }
+    } else if (arg === '--list-windows' || arg === '-l') {
+      opts.mode = 'list-windows';
+    } else if (arg === '--color' || arg === '-c') {
+      opts.mode = 'color';
+    } else if (arg === '--cursor') {
+      opts.includeCursor = true;
+    } else if (arg === '--stdout') {
+      opts.stdout = true;
+    } else if (arg === '--output' || arg === '-o') {
+      const next = args[i + 1];
+      if (!next)
+        throw new Error('--output requiere una ruta de destino');
+      opts.outputPath = next;
+      i++;
+    } else {
+      throw new Error(`Opción desconocida: ${arg}`);
+    }
+  }
+  return opts;
+}
