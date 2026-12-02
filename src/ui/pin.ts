@@ -17,6 +17,7 @@ import {
   installUiCss,
   spawnUi,
 } from './helpers';
+import { createLiveTextOverlay } from './ocr/liveText';
 
 export interface PinOptions {
   imagePath: string;
@@ -78,7 +79,6 @@ export function runPinApp(opts: PinOptions): number {
       valign: Gtk.Align.END,
     });
     badge.add_css_class('soleracapture-badge');
-    overlay.add_overlay(badge);
 
     let badgeTimer = 0;
     const flashBadge = (text: string) => {
@@ -86,12 +86,16 @@ export function runPinApp(opts: PinOptions): number {
       badge.visible = true;
       if (badgeTimer)
         GLib.source_remove(badgeTimer);
-      badgeTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 950, () => {
+      badgeTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1600, () => {
         badge.visible = false;
         badgeTimer = 0;
         return GLib.SOURCE_REMOVE;
       });
     };
+
+    const liveText = createLiveTextOverlay(opts.imagePath, natW, natH, flashBadge);
+    overlay.add_overlay(liveText.widget);
+    overlay.add_overlay(badge);
 
     const pill = new Gtk.Box({
       orientation: Gtk.Orientation.HORIZONTAL,
@@ -135,6 +139,15 @@ export function runPinApp(opts: PinOptions): number {
     };
 
     addPillBtn('document-edit-symbolic', 'Editar (E)', openInEditor);
+
+    const liveTextBtn = new Gtk.ToggleButton({
+      icon_name: 'edit-find-symbolic',
+      tooltip_text: 'Seleccionar texto en la imagen (Live Text / O)',
+      has_frame: false,
+    });
+    liveTextBtn.connect('toggled', () => liveText.setActive(liveTextBtn.active));
+    pill.append(liveTextBtn);
+
     addPillBtn('edit-copy-symbolic', 'Copiar (Ctrl+C)', () => {
       copyTextureToClipboard(texture);
       flashBadge('Copiado');
@@ -188,8 +201,16 @@ export function runPinApp(opts: PinOptions): number {
         return true;
       }
       if (ctrl && (keyval === Gdk.KEY_c || keyval === Gdk.KEY_C)) {
-        copyTextureToClipboard(texture);
-        flashBadge('Copiado');
+        if (liveText.isActive())
+          liveText.copySelectionOrAll();
+        else {
+          copyTextureToClipboard(texture);
+          flashBadge('Copiado');
+        }
+        return true;
+      }
+      if (keyval === Gdk.KEY_o || keyval === Gdk.KEY_O) {
+        liveTextBtn.set_active(!liveTextBtn.active);
         return true;
       }
       if (ctrl && (keyval === Gdk.KEY_s || keyval === Gdk.KEY_S)) {

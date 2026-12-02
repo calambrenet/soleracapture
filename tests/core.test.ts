@@ -21,6 +21,8 @@ import {
   translateAnnotation,
 } from '../src/ui/editor/model';
 import { exportAnnotatedPng } from '../src/ui/editor/render';
+import { formatSelectedWords, parseTesseractTsv, selectWordsInRect } from '../src/ui/ocr/engine';
+import { stitchFramesToPng } from '../src/ui/stitcher/stitch';
 
 function assertEq(actual: unknown, expected: unknown, label: string): void {
   const a = JSON.stringify(actual);
@@ -143,5 +145,46 @@ exportAnnotatedPng(baseSurf, hist.current, outPng, null);
 const readSurf = Cairo.ImageSurface.createFromPNG(outPng);
 assertEq([readSurf.getWidth(), readSurf.getHeight()], [140, 100], 'exported PNG matches crop size');
 Gio.File.new_for_path(outPng).delete(null);
+
+// 9. Phase 4 OCR TSV parser
+const sampleTsv = [
+  'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext',
+  '5\t1\t1\t1\t1\t1\t10\t20\t60\t18\t95\tSolera',
+  '5\t1\t1\t1\t1\t2\t75\t20\t70\t18\t94\tLinux',
+  '5\t1\t1\t1\t2\t1\t10\t48\t50\t18\t92\tGNOME',
+].join('\n');
+const parsedOcr = parseTesseractTsv(sampleTsv);
+assertEq(parsedOcr.text, 'Solera Linux\nGNOME', 'parseTesseractTsv joins lines cleanly');
+assertEq(parsedOcr.words.length, 3, 'parseTesseractTsv extracts 3 word boxes');
+assertEq([parsedOcr.words[0].x, parsedOcr.words[0].y], [10, 20], 'parseTesseractTsv preserves coords');
+const selWords = selectWordsInRect(parsedOcr.words, 0, 15, 160, 40);
+assertEq(formatSelectedWords(selWords), 'Solera Linux', 'Live Text selects only words in dragged box');
+
+// 10. Phase 4 Scroll Capture vertical stitcher (2 frames shifted by 60px)
+const makeStripedFrame = (path: string, scrollOffset: number) => {
+  const s = new Cairo.ImageSurface(Cairo.Format.ARGB32, 160, 180);
+  const cr = new Cairo.Context(s);
+  cr.setSourceRGBA(1, 1, 1, 1);
+  cr.rectangle(0, 0, 160, 180);
+  cr.fill();
+  for (let i = 0; i < 16; i++) {
+    const y = i * 24 - scrollOffset;
+    cr.setSourceRGBA((i * 37 % 255) / 255, (i * 73 % 255) / 255, (i * 113 % 255) / 255, 1);
+    cr.rectangle(16 + (i % 4) * 14, y, 80, 12);
+    cr.fill();
+  }
+  cr.$dispose();
+  s.writeToPNG(path);
+};
+const f1 = GLib.build_filenamev([GLib.get_tmp_dir(), `sc-scroll-1-${Date.now()}.png`]);
+const f2 = GLib.build_filenamev([GLib.get_tmp_dir(), `sc-scroll-2-${Date.now()}.png`]);
+const stitchedOut = GLib.build_filenamev([GLib.get_tmp_dir(), `sc-scroll-out-${Date.now()}.png`]);
+makeStripedFrame(f1, 0);
+makeStripedFrame(f2, 60);
+const stitchRes = stitchFramesToPng([f1, f2], stitchedOut);
+assertEq(stitchRes.usedFrames, 2, 'stitchFramesToPng uses both frames');
+assertEq(stitchRes.height, 240, 'stitchFramesToPng detects exact 60px scroll shift (180+60)');
+for (const p of [f1, f2, stitchedOut])
+  Gio.File.new_for_path(p).delete(null);
 
 print('ALL SOLERACAPTURE SELF-CHECKS PASSED');

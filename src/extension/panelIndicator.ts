@@ -9,6 +9,8 @@ export interface IndicatorCallbacks {
   onRegion: () => void;
   onWindow: () => void;
   onScreen: () => void;
+  onScroll: () => void;
+  onOcr: () => void;
   onColor: () => void;
   onPreferences: () => void;
   getSaveDir: () => string;
@@ -42,6 +44,8 @@ export class PanelIndicator {
     addAction('Capturar región (Print)', this.callbacks.onRegion);
     addAction('Capturar ventana / ocluidas (Alt+Print)', this.callbacks.onWindow);
     addAction('Capturar pantalla completa (Shift+Print)', this.callbacks.onScreen);
+    addAction('Captura con scroll (Ctrl+Shift+Print)', this.callbacks.onScroll);
+    addAction('Extraer texto OCR (Super+Shift+O)', this.callbacks.onOcr);
     addAction('Selector de color (Super+Shift+C)', this.callbacks.onColor);
 
     btn.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());

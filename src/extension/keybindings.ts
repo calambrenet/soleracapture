@@ -11,6 +11,8 @@ export interface ShortcutHandlers {
   onScreen: () => void;
   onWindow: () => void;
   onColor: () => void;
+  onScroll: () => void;
+  onOcr: () => void;
 }
 
 export class KeybindingManager {
@@ -39,6 +41,8 @@ export class KeybindingManager {
     this.bind('shortcut-screen', this.handlers.onScreen);
     this.bind('shortcut-window', this.handlers.onWindow);
     this.bind('shortcut-color', this.handlers.onColor);
+    this.bind('shortcut-scroll', this.handlers.onScroll);
+    this.bind('shortcut-ocr', this.handlers.onOcr);
   }
 
   disable(): void {

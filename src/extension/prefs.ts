@@ -1,6 +1,18 @@
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+
+function detectTesseract(): string | null {
+  const inPath = GLib.find_program_in_path('tesseract');
+  if (inPath)
+    return inPath;
+  const brewPath = '/home/linuxbrew/.linuxbrew/bin/tesseract';
+  if (GLib.file_test(brewPath, GLib.FileTest.IS_EXECUTABLE))
+    return brewPath;
+  return null;
+}
 
 export default class SoleraCapturePrefs extends ExtensionPreferences {
   fillPreferencesWindow(window: any): void {
@@ -37,6 +49,38 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
     captureGroup.add(timeoutRow);
 
     page.add(captureGroup);
+
+    const ocrGroup = new Adw.PreferencesGroup({
+      title: 'OCR (Reconocimiento de texto)',
+      description: 'Tesseract offline por defecto, o endpoint compatible con OpenAI Vision / HTTP.',
+    });
+
+    const tesseractPath = detectTesseract();
+    const ocrStatusRow = new Adw.ActionRow({
+      title: tesseractPath ? 'Tesseract local disponible' : 'Tesseract local no está instalado',
+      subtitle: tesseractPath
+        ? tesseractPath
+        : 'Instala «tesseract» (p. ej. brew install tesseract) o cambia el motor OCR a «http».',
+    });
+    const statusIcon = new Gtk.Image({
+      icon_name: tesseractPath ? 'emblem-ok-symbolic' : 'dialog-warning-symbolic',
+    });
+    if (!tesseractPath)
+      statusIcon.add_css_class('warning');
+    ocrStatusRow.add_prefix(statusIcon);
+    ocrGroup.add(ocrStatusRow);
+
+    const addEntry = (group: any, key: string, title: string) => {
+      const row = new Adw.EntryRow({ title });
+      settings.bind(key, row, 'text', Gio.SettingsBindFlags.DEFAULT);
+      group.add(row);
+    };
+    addEntry(ocrGroup, 'ocr-backend', 'Motor OCR ("tesseract" o "http")');
+    addEntry(ocrGroup, 'ocr-langs', 'Idiomas Tesseract (ej. spa+eng)');
+    addEntry(ocrGroup, 'ocr-api-url', 'URL API OCR externa (si motor = http)');
+    addEntry(ocrGroup, 'ocr-api-key', 'API Key OCR externa (opcional)');
+    addEntry(ocrGroup, 'ocr-api-model', 'Modelo API OCR (ej. gpt-4o-mini)');
+    page.add(ocrGroup);
 
     const sysGroup = new Adw.PreferencesGroup({ title: 'Integración con GNOME' });
     addSwitch(

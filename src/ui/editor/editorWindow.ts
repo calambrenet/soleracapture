@@ -152,7 +152,8 @@ export function runEditorApp(opts: EditorOptions): number {
     });
     header.pack_start(wmBtn);
 
-    // Right: Pin, Copy, Save
+    // Right: OCR, Pin, Copy, Save
+    const ocrBtn = new Gtk.Button({ icon_name: 'edit-find-symbolic', tooltip_text: 'Extraer texto (OCR)' });
     const copyBtn = new Gtk.Button({ icon_name: 'edit-copy-symbolic', tooltip_text: 'Copiar (Ctrl+C)' });
     const pinBtn = new Gtk.Button({ icon_name: 'view-pin-symbolic', tooltip_text: 'Fijar editada (Pin)' });
     const saveBtn = new Gtk.Button({ label: 'Guardar', tooltip_text: 'Guardar PNG (Ctrl+S)' });
@@ -160,6 +161,7 @@ export function runEditorApp(opts: EditorOptions): number {
     header.pack_end(saveBtn);
     header.pack_end(pinBtn);
     header.pack_end(copyBtn);
+    header.pack_end(ocrBtn);
     toolbarView.add_top_bar(header);
 
     // Compact grouped tool strip (HyprCapture / Omarchy style)
@@ -539,6 +541,11 @@ export function runEditorApp(opts: EditorOptions): number {
       notifyToast('Fijado en pantalla (Pin)');
     };
 
+    const doOcr = () => {
+      const tmp = renderToTempPng();
+      spawnUi(['--ocr', tmp, '--temp']);
+    };
+
     undoBtn.connect('clicked', () => {
       history.undo();
       selectedId = null;
@@ -554,6 +561,7 @@ export function runEditorApp(opts: EditorOptions): number {
     copyBtn.connect('clicked', doCopy);
     saveBtn.connect('clicked', doSave);
     pinBtn.connect('clicked', doPin);
+    ocrBtn.connect('clicked', doOcr);
 
     // Keyboard shortcuts matching HyprCapture
     const selectTool = (id: ToolId) => {

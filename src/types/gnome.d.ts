@@ -4,6 +4,12 @@ declare const ARGV: string[];
 declare function print(...args: unknown[]): void;
 declare function printerr(...args: unknown[]): void;
 declare function logError(err: unknown, prefix?: string): void;
+declare class TextEncoder {
+  encode(input?: string): Uint8Array;
+}
+declare class TextDecoder {
+  decode(input?: Uint8Array | ArrayBuffer): string;
+}
 
 declare module 'system' {
   export function exit(code: number): never;
@@ -76,6 +82,10 @@ declare module 'gi://Cairo' {
 declare module 'gi://GdkPixbuf' {
   const GdkPixbuf: any;
   export default GdkPixbuf;
+}
+declare module 'gi://Soup?version=3.0' {
+  const Soup: any;
+  export default Soup;
 }
 declare module 'gi://Graphene' {
   const Graphene: any;

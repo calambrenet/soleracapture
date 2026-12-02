@@ -54,5 +54,33 @@
       <default>['&lt;Super&gt;&lt;Shift&gt;c']</default>
       <summary>Atajo para selector de color</summary>
     </key>
+    <key name="shortcut-scroll" type="as">
+      <default>['&lt;Ctrl&gt;&lt;Shift&gt;Print']</default>
+      <summary>Atajo para captura con scroll</summary>
+    </key>
+    <key name="shortcut-ocr" type="as">
+      <default>['&lt;Super&gt;&lt;Shift&gt;o']</default>
+      <summary>Atajo para extraer texto (OCR)</summary>
+    </key>
+    <key name="ocr-backend" type="s">
+      <default>'tesseract'</default>
+      <summary>Motor OCR (tesseract o http)</summary>
+    </key>
+    <key name="ocr-langs" type="s">
+      <default>'spa+eng'</default>
+      <summary>Idiomas para Tesseract</summary>
+    </key>
+    <key name="ocr-api-url" type="s">
+      <default>''</default>
+      <summary>URL de endpoint OCR/Vision externo</summary>
+    </key>
+    <key name="ocr-api-key" type="s">
+      <default>''</default>
+      <summary>API Key para endpoint OCR externo</summary>
+    </key>
+    <key name="ocr-api-model" type="s">
+      <default>'gpt-4o-mini'</default>
+      <summary>Modelo para API OCR/Vision</summary>
+    </key>
   </schema>
 </schemalist>

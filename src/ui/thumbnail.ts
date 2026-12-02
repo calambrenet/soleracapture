@@ -11,6 +11,7 @@ import {
   installUiCss,
   spawnUi,
 } from './helpers';
+import { createLiveTextOverlay } from './ocr/liveText';
 
 export interface ThumbnailOptions {
   imagePath: string;
@@ -44,6 +45,7 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
 
     const root = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
 
+    const previewOverlay = new Gtk.Overlay();
     const picture = new Gtk.Picture({
       paintable: texture,
       can_shrink: true,
@@ -54,7 +56,35 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
     picture.add_css_class('soleracapture-thumb-frame');
     picture.set_tooltip_text('Arrastra para soltar en otra app');
     attachFileDragSource(picture, opts.imagePath, texture);
-    root.append(picture);
+    previewOverlay.set_child(picture);
+
+    const statusBadge = new Gtk.Label({
+      label: '',
+      visible: false,
+      halign: Gtk.Align.CENTER,
+      valign: Gtk.Align.END,
+      ellipsize: 3, // Pango.EllipsizeMode.END
+      max_width_chars: 36,
+    });
+    statusBadge.add_css_class('soleracapture-badge');
+
+    let badgeTimer = 0;
+    const flashStatus = (msg: string) => {
+      statusBadge.set_label(msg);
+      statusBadge.visible = true;
+      if (badgeTimer)
+        GLib.source_remove(badgeTimer);
+      badgeTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2600, () => {
+        statusBadge.visible = false;
+        badgeTimer = 0;
+        return GLib.SOURCE_REMOVE;
+      });
+    };
+
+    const liveText = createLiveTextOverlay(opts.imagePath, natW, natH, flashStatus);
+    previewOverlay.add_overlay(liveText.widget);
+    previewOverlay.add_overlay(statusBadge);
+    root.append(previewOverlay);
 
     const bar = new Gtk.Box({
       orientation: Gtk.Orientation.HORIZONTAL,
@@ -72,7 +102,7 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
     };
     const startTimer = () => {
       stopTimer();
-      if (opts.timeoutSec > 0) {
+      if (opts.timeoutSec > 0 && !liveText.isActive()) {
         timerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, opts.timeoutSec, () => {
           timerId = 0;
           win.close();
@@ -92,11 +122,11 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
       return btn;
     };
 
-    const launchChildMode = (flag: '--editor' | '--pin') => {
+    const launchChildMode = (flag: '--editor' | '--pin' | '--ocr') => {
       let targetPath = opts.imagePath;
       const args: string[] = [flag];
       if (opts.isTemp) {
-        targetPath = createShmTempPath(flag === '--pin' ? 'soleracapture-pin' : 'soleracapture-edit');
+        targetPath = createShmTempPath(`soleracapture-${flag.slice(2)}`);
         Gio.File.new_for_path(opts.imagePath).copy(
           Gio.File.new_for_path(targetPath),
           Gio.FileCopyFlags.OVERWRITE,
@@ -112,6 +142,21 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
     };
 
     addBtn('document-edit-symbolic', 'Editar y anotar', () => launchChildMode('--editor'));
+
+    // macOS Live Text toggle directly on the preview image (no separate window needed)
+    const liveTextBtn = new Gtk.ToggleButton({
+      icon_name: 'edit-find-symbolic',
+      tooltip_text: 'Seleccionar texto directamente sobre la imagen (Live Text / OCR)',
+      has_frame: false,
+    });
+    liveTextBtn.connect('toggled', () => {
+      liveText.setActive(liveTextBtn.active);
+      if (liveTextBtn.active)
+        stopTimer();
+      else
+        startTimer();
+    });
+    bar.append(liveTextBtn);
 
     addBtn('edit-copy-symbolic', 'Copiar al portapapeles', btn => {
       copyTextureToClipboard(texture);
@@ -148,9 +193,18 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
     win.add_controller(motion);
 
     const keys = new Gtk.EventControllerKey();
-    keys.connect('key-pressed', (_c: any, keyval: number) => {
+    keys.connect('key-pressed', (_c: any, keyval: number, _code: number, state: number) => {
+      const ctrl = Boolean(state & Gdk.ModifierType.CONTROL_MASK);
       if (keyval === Gdk.KEY_Escape) {
+        if (liveText.isActive()) {
+          liveTextBtn.set_active(false);
+          return true;
+        }
         win.close();
+        return true;
+      }
+      if (ctrl && (keyval === Gdk.KEY_c || keyval === Gdk.KEY_C) && liveText.isActive()) {
+        liveText.copySelectionOrAll();
         return true;
       }
       return false;
@@ -159,6 +213,8 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
 
     win.connect('close-request', () => {
       stopTimer();
+      if (badgeTimer)
+        GLib.source_remove(badgeTimer);
       if (opts.isTemp)
         deleteFileQuietly(opts.imagePath);
       return false;

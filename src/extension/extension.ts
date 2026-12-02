@@ -1,5 +1,8 @@
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
+import { resolveSavePath } from '../shared/core';
 import {
   captureDirectScreen,
   captureFrozenStage,
@@ -14,6 +17,7 @@ import { CaptureDBusService, CaptureServiceBackend } from './dbusService';
 import { KeybindingManager } from './keybindings';
 import { PanelIndicator } from './panelIndicator';
 import { PinWindowTracker } from './pinWindowTracker';
+import { ScrollCaptureSession } from './scrollCapture';
 import { OverlayMode, SelectionOverlay } from './selectionOverlay';
 
 export default class SoleraCaptureExtension extends Extension implements CaptureServiceBackend {
@@ -23,6 +27,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   private dbus: CaptureDBusService | null = null;
   private pinTracker: PinWindowTracker | null = null;
   private activeOverlay: SelectionOverlay | null = null;
+  private activeScroll: ScrollCaptureSession | null = null;
 
   enable(): void {
     this.settings = this.getSettings();
@@ -36,6 +41,8 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       onScreen: () => trigger(() => this.captureScreenDirect(this.defaultCursor(), false)),
       onWindow: () => trigger(() => this.captureWindow(0, this.defaultCursor(), false)),
       onColor: () => trigger(() => this.pickColorInteractive()),
+      onScroll: () => trigger(() => this.captureScrollInteractive()),
+      onOcr: () => trigger(() => this.captureOcrInteractive()),
     });
     this.keybindings.enable();
 
@@ -43,6 +50,8 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       onRegion: () => trigger(() => this.captureRegionInteractive(this.defaultCursor(), false)),
       onWindow: () => trigger(() => this.captureWindow(0, this.defaultCursor(), false)),
       onScreen: () => trigger(() => this.captureScreenDirect(this.defaultCursor(), false)),
+      onScroll: () => trigger(() => this.captureScrollInteractive()),
+      onOcr: () => trigger(() => this.captureOcrInteractive()),
       onColor: () => trigger(() => this.pickColorInteractive()),
       onPreferences: () => this.openPreferences(),
       getSaveDir: () => getEffectiveSaveDir(this.settings),
@@ -59,6 +68,8 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   disable(): void {
     this.activeOverlay?.close();
     this.activeOverlay = null;
+    this.activeScroll?.cancel();
+    this.activeScroll = null;
     this.pinTracker?.disable();
     this.pinTracker = null;
     this.dbus?.disable();
@@ -96,6 +107,70 @@ export default class SoleraCaptureExtension extends Extension implements Capture
 
   async pickColorInteractive(): Promise<string> {
     return this.runOverlay('color', false);
+  }
+
+  async captureOcrInteractive(): Promise<void> {
+    const tmpPath = await this.runOverlay('region', true);
+    if (!tmpPath)
+      return;
+    this.spawnUiHelper(['--ocr', tmpPath, '--temp']);
+  }
+
+  async captureScrollInteractive(): Promise<void> {
+    if (this.activeOverlay || this.activeScroll)
+      return;
+
+    const frozen = await captureFrozenStage();
+    const overlay = new SelectionOverlay('region', frozen, listCaptureWindows());
+    this.activeOverlay = overlay;
+    let res: any;
+    try {
+      res = await overlay.open();
+    } finally {
+      this.activeOverlay = null;
+    }
+    if (res.kind !== 'region')
+      return;
+
+    const session = new ScrollCaptureSession(
+      res.rect,
+      (sessionDir, frameCount) => {
+        this.activeScroll = null;
+        if (frameCount === 0)
+          return;
+        const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir();
+        const out = resolveSavePath(
+          this.settings.get_string('save-dir'),
+          this.settings.get_string('filename-template'),
+          pictures,
+        );
+        this.spawnUiHelper([
+          '--stitch',
+          sessionDir,
+          '--output',
+          out,
+          '--timeout',
+          String(this.settings.get_int('thumbnail-timeout')),
+        ]);
+      },
+      () => {
+        this.activeScroll = null;
+      },
+    );
+    this.activeScroll = session;
+    session.start();
+  }
+
+  private spawnUiHelper(args: string[]): void {
+    const localUi = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'soleracapture-ui']);
+    const uiBin = GLib.file_test(localUi, GLib.FileTest.IS_EXECUTABLE)
+      ? localUi
+      : GLib.find_program_in_path('soleracapture-ui');
+    if (!uiBin) {
+      Main.notify('SoleraCapture', 'No se encontró soleracapture-ui en el PATH');
+      return;
+    }
+    Gio.Subprocess.new([uiBin, ...args], Gio.SubprocessFlags.NONE);
   }
 
   private defaultCursor(): boolean {
