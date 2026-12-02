@@ -62,6 +62,26 @@
       <default>['&lt;Super&gt;&lt;Shift&gt;o']</default>
       <summary>Atajo para extraer texto (OCR)</summary>
     </key>
+    <key name="shortcut-record" type="as">
+      <default>['&lt;Ctrl&gt;&lt;Shift&gt;&lt;Alt&gt;R']</default>
+      <summary>Atajo para grabar pantalla o región</summary>
+    </key>
+    <key name="record-format" type="s">
+      <default>'mp4'</default>
+      <summary>Formato de grabación por defecto</summary>
+    </key>
+    <key name="record-fps" type="i">
+      <default>30</default>
+      <summary>FPS por defecto para grabación</summary>
+    </key>
+    <key name="record-desktop-audio" type="b">
+      <default>false</default>
+      <summary>Grabar audio del escritorio por defecto</summary>
+    </key>
+    <key name="record-mic-audio" type="b">
+      <default>false</default>
+      <summary>Grabar micrófono por defecto</summary>
+    </key>
     <key name="ocr-backend" type="s">
       <default>'tesseract'</default>
       <summary>Motor OCR (tesseract o http)</summary>

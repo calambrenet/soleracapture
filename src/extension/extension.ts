@@ -2,7 +2,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
-import { resolveSavePath } from '../shared/core';
+import { Rect, resolveSavePath } from '../shared/core';
 import {
   captureDirectScreen,
   captureFrozenStage,
@@ -43,6 +43,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       onColor: () => trigger(() => this.pickColorInteractive()),
       onScroll: () => trigger(() => this.captureScrollInteractive()),
       onOcr: () => trigger(() => this.captureOcrInteractive()),
+      onRecord: () => trigger(() => this.recordRegionInteractive()),
     });
     this.keybindings.enable();
 
@@ -51,6 +52,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       onWindow: () => trigger(() => this.captureWindow(0, this.defaultCursor(), false)),
       onScreen: () => trigger(() => this.captureScreenDirect(this.defaultCursor(), false)),
       onScroll: () => trigger(() => this.captureScrollInteractive()),
+      onRecord: () => trigger(() => this.recordRegionInteractive()),
       onOcr: () => trigger(() => this.captureOcrInteractive()),
       onColor: () => trigger(() => this.pickColorInteractive()),
       onPreferences: () => this.openPreferences(),
@@ -107,6 +109,41 @@ export default class SoleraCaptureExtension extends Extension implements Capture
 
   async pickColorInteractive(): Promise<string> {
     return this.runOverlay('color', false);
+  }
+
+  getStageSize(): [number, number] {
+    return [global.stage.width, global.stage.height];
+  }
+
+  async selectRegionInteractive(): Promise<Rect | null> {
+    if (this.activeOverlay || this.activeScroll)
+      return null;
+    const frozen = await captureFrozenStage();
+    const overlay = new SelectionOverlay('region', frozen, listCaptureWindows());
+    this.activeOverlay = overlay;
+    try {
+      const res = await overlay.open();
+      return res.kind === 'region' ? res.rect : null;
+    } finally {
+      this.activeOverlay = null;
+    }
+  }
+
+  async recordRegionInteractive(): Promise<void> {
+    const args = [
+      '--record',
+      '--format',
+      this.settings.get_string('record-format') || 'mp4',
+      '--fps',
+      String(this.settings.get_int('record-fps') || 30),
+    ];
+    if (this.settings.get_boolean('record-desktop-audio'))
+      args.push('--audio');
+    if (this.settings.get_boolean('record-mic-audio'))
+      args.push('--mic');
+    if (this.defaultCursor())
+      args.push('--cursor');
+    this.spawnUiHelper(args);
   }
 
   async captureOcrInteractive(): Promise<void> {

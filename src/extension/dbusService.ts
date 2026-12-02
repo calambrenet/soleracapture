@@ -1,6 +1,6 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import { DBUS_IFACE_XML, DBUS_NAME, DBUS_PATH, WindowInfo } from '../shared/core';
+import { DBUS_IFACE_XML, DBUS_NAME, DBUS_PATH, Rect, WindowInfo } from '../shared/core';
 
 export interface CaptureServiceBackend {
   captureRegionInteractive(includeCursor: boolean, tempFile: boolean): Promise<string>;
@@ -8,6 +8,8 @@ export interface CaptureServiceBackend {
   captureWindow(windowId: number, includeCursor: boolean, tempFile: boolean): Promise<string>;
   listWindows(): WindowInfo[];
   pickColorInteractive(): Promise<string>;
+  selectRegionInteractive(): Promise<Rect | null>;
+  getStageSize(): [number, number];
 }
 
 export class CaptureDBusService {
@@ -36,6 +38,21 @@ export class CaptureDBusService {
       PickColorAsync: (_params: [], invocation: any) => {
         this.replyAsync(invocation, () => this.backend.pickColorInteractive());
       },
+      SelectRegionAsync: (_params: [], invocation: any) => {
+        this.backend
+          .selectRegionInteractive()
+          .then(rect => {
+            const r = rect ?? { x: 0, y: 0, width: 0, height: 0 };
+            invocation.return_value(new GLib.Variant('(iiii)', [r.x, r.y, r.width, r.height]));
+          })
+          .catch(err =>
+            invocation.return_dbus_error(
+              `${DBUS_NAME}.Error`,
+              err instanceof Error ? err.message : String(err),
+            ),
+          );
+      },
+      GetStageSize: (): [number, number] => this.backend.getStageSize(),
     };
 
     this.exported = Gio.DBusExportedObject.wrapJSObject(DBUS_IFACE_XML, impl);

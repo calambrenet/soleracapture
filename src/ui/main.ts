@@ -4,6 +4,8 @@ import { resolveSavePath } from '../shared/core';
 import { runEditorApp } from './editor/editorWindow';
 import { runOcrApp } from './ocr/ocrWindow';
 import { runPinApp } from './pin';
+import { RecordFormat } from './recorder/engine';
+import { runRecordBarApp } from './recorder/recordBar';
 import { listSortedFrames, removeDirRecursive, stitchFramesToPng } from './stitcher/stitch';
 import { runThumbnailApp } from './thumbnail';
 
@@ -13,16 +15,27 @@ const USAGE = `Uso: soleracapture-ui <modo> <ruta> [opciones]
   --pin <ruta>          Fija la imagen como ventana flotante siempre encima
   --ocr <ruta>          Extrae texto de la imagen (Tesseract / API externa)
   --stitch <dir>        Une fotogramas de captura con scroll en un PNG largo
-  --output <ruta>       Ruta de salida para --stitch
+  --record              Abre la barra flotante de grabación de pantalla/audio
+  --output <ruta>       Ruta de salida para --stitch o --record
   --timeout <seg>       Segundos antes de ocultar la miniatura (defecto: 6)
   --temp                Elimina la imagen temporal al cerrar`;
 
 function main(): number {
-  let mode: 'thumbnail' | 'editor' | 'pin' | 'ocr' | 'stitch' | 'help' = 'help';
+  let mode: 'thumbnail' | 'editor' | 'pin' | 'ocr' | 'stitch' | 'record' | 'help' = 'help';
   let targetPath = '';
   let outputPath = '';
   let timeoutSec = 6;
   let isTemp = false;
+  let areaSpec = '';
+  let windowId = 0;
+  let recFormat: RecordFormat = 'mp4';
+  let recFps = 30;
+  let recDuration = 0;
+  let recAudio = false;
+  let recMic = false;
+  let recMicDevice = '';
+  let recCursor = false;
+  let recAutostart = false;
 
   for (let i = 0; i < ARGV.length; i++) {
     const arg = ARGV[i];
@@ -41,6 +54,29 @@ function main(): number {
     } else if (arg === '--stitch') {
       mode = 'stitch';
       targetPath = ARGV[++i] || '';
+    } else if (arg === '--record') {
+      mode = 'record';
+    } else if (arg === '--area') {
+      areaSpec = ARGV[++i] || '';
+    } else if (arg === '--window-id') {
+      windowId = Number(ARGV[++i] || 0);
+    } else if (arg === '--format') {
+      recFormat = (ARGV[++i] || 'mp4') as RecordFormat;
+    } else if (arg === '--fps') {
+      recFps = Number(ARGV[++i] || 30);
+    } else if (arg === '--duration') {
+      recDuration = Number(ARGV[++i] || 0);
+    } else if (arg === '--audio') {
+      recAudio = true;
+    } else if (arg === '--mic') {
+      recMic = true;
+    } else if (arg === '--mic-device') {
+      recMicDevice = ARGV[++i] || '';
+      recMic = true;
+    } else if (arg === '--cursor') {
+      recCursor = true;
+    } else if (arg === '--autostart') {
+      recAutostart = true;
     } else if (arg === '--output') {
       outputPath = ARGV[++i] || '';
     } else if (arg === '--timeout') {
@@ -50,6 +86,36 @@ function main(): number {
     } else if (arg === '-h' || arg === '--help') {
       mode = 'help';
     }
+  }
+
+  if (mode === 'record') {
+    const parts = areaSpec ? areaSpec.split(',').map(Number) : [];
+    const target =
+      windowId > 0
+        ? ({ kind: 'window', windowId } as const)
+        : parts.length === 4
+          ? ({
+              kind: 'area',
+              rect: {
+                x: parts[0] || 0,
+                y: parts[1] || 0,
+                width: Math.max(16, parts[2] || 1280),
+                height: Math.max(16, parts[3] || 720),
+              },
+            } as const)
+          : ({ kind: 'screen' } as const);
+    return runRecordBarApp({
+      target,
+      format: recFormat,
+      fps: recFps,
+      includeCursor: recCursor,
+      desktopAudio: recAudio,
+      micAudio: recMic,
+      micDevice: recMicDevice,
+      outputPath,
+      durationSec: recDuration,
+      autostart: recAutostart,
+    });
   }
 
   if (mode === 'help' || !targetPath) {

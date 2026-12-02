@@ -4,7 +4,7 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const GNOME_KEYBINDING_SCHEMA = 'org.gnome.shell.keybindings';
-const OVERRIDDEN_KEYS = ['show-screenshot-ui', 'screenshot', 'screenshot-window'] as const;
+const OVERRIDDEN_KEYS = ['show-screenshot-ui', 'screenshot', 'screenshot-window', 'show-screen-recording-ui'] as const;
 
 export interface ShortcutHandlers {
   onRegion: () => void;
@@ -13,6 +13,7 @@ export interface ShortcutHandlers {
   onColor: () => void;
   onScroll: () => void;
   onOcr: () => void;
+  onRecord: () => void;
 }
 
 export class KeybindingManager {
@@ -43,6 +44,7 @@ export class KeybindingManager {
     this.bind('shortcut-color', this.handlers.onColor);
     this.bind('shortcut-scroll', this.handlers.onScroll);
     this.bind('shortcut-ocr', this.handlers.onOcr);
+    this.bind('shortcut-record', this.handlers.onRecord);
   }
 
   disable(): void {

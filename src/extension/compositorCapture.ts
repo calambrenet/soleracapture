@@ -172,10 +172,23 @@ export function captureDirectScreen(includeCursor: boolean): Promise<any> {
   });
 }
 
+let pickColorInFlight = false;
+
 export function pickColorAt(x: number, y: number): Promise<{ r: number; g: number; b: number; hex: string }> {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  // Guard against libshell-51 SIGSEGV when pick_color is called outside a monitor rect or concurrently
+  const inMonitor = Main.layoutManager.monitors.some(
+    (m: any) => rx >= m.x && rx < m.x + m.width && ry >= m.y && ry < m.y + m.height,
+  );
+  if (!inMonitor || pickColorInFlight)
+    return Promise.reject(new Error('Coordenada fuera de monitor o lectura en curso'));
+
+  pickColorInFlight = true;
   return new Promise((resolve, reject) => {
     const shooter = new Shell.Screenshot();
-    shooter.pick_color(Math.round(x), Math.round(y), (_src: any, res: any) => {
+    shooter.pick_color(rx, ry, (_src: any, res: any) => {
+      pickColorInFlight = false;
       try {
         const raw = shooter.pick_color_finish(res);
         const color = Array.isArray(raw) ? raw[1] : raw;

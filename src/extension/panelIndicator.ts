@@ -10,6 +10,7 @@ export interface IndicatorCallbacks {
   onWindow: () => void;
   onScreen: () => void;
   onScroll: () => void;
+  onRecord: () => void;
   onOcr: () => void;
   onColor: () => void;
   onPreferences: () => void;
@@ -45,6 +46,7 @@ export class PanelIndicator {
     addAction('Capturar ventana / ocluidas (Alt+Print)', this.callbacks.onWindow);
     addAction('Capturar pantalla completa (Shift+Print)', this.callbacks.onScreen);
     addAction('Captura con scroll (Ctrl+Shift+Print)', this.callbacks.onScroll);
+    addAction('Grabar pantalla / vídeo (Ctrl+Shift+Alt+R)', this.callbacks.onRecord);
     addAction('Extraer texto OCR (Super+Shift+O)', this.callbacks.onOcr);
     addAction('Selector de color (Super+Shift+C)', this.callbacks.onColor);
 

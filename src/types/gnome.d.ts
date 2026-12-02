@@ -87,6 +87,10 @@ declare module 'gi://Soup?version=3.0' {
   const Soup: any;
   export default Soup;
 }
+declare module 'gi://Gst?version=1.0' {
+  const Gst: any;
+  export default Gst;
+}
 declare module 'gi://Graphene' {
   const Graphene: any;
   export default Graphene;

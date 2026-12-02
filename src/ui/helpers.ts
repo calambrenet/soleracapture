@@ -94,3 +94,28 @@ export function deleteFileQuietly(path: string): void {
     Gio.File.new_for_path(path).delete(null);
   } catch {}
 }
+
+export function sendDesktopNotification(title: string, body: string, icon = 'camera-video-symbolic'): void {
+  try {
+    Gio.DBus.session.call_sync(
+      'org.freedesktop.Notifications',
+      '/org/freedesktop/Notifications',
+      'org.freedesktop.Notifications',
+      'Notify',
+      new GLib.Variant('(susssasa{sv}i)', [
+        'SoleraCapture',
+        0,
+        icon,
+        title,
+        body,
+        [],
+        {},
+        4000,
+      ]),
+      new GLib.VariantType('(u)'),
+      Gio.DBusCallFlags.NONE,
+      2000,
+      null,
+    );
+  } catch {}
+}

@@ -29,6 +29,16 @@ export const DBUS_IFACE_XML = `
     <method name="PickColor">
       <arg type="s" direction="out" name="hex"/>
     </method>
+    <method name="SelectRegion">
+      <arg type="i" direction="out" name="x"/>
+      <arg type="i" direction="out" name="y"/>
+      <arg type="i" direction="out" name="width"/>
+      <arg type="i" direction="out" name="height"/>
+    </method>
+    <method name="GetStageSize">
+      <arg type="i" direction="out" name="width"/>
+      <arg type="i" direction="out" name="height"/>
+    </method>
   </interface>
 </node>
 `;

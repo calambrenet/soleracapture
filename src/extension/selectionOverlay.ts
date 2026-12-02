@@ -109,7 +109,8 @@ export class SelectionOverlay {
       this.grab = Main.pushModal(this.root);
 
       this.updateHoverWindow(px, py);
-      this.sampleColor(px, py);
+      if (this.mode === 'color')
+        this.sampleColor(px, py);
       this.refreshUI();
     });
   }
@@ -188,7 +189,7 @@ export class SelectionOverlay {
       this.updateHoverWindow(x, y);
     }
 
-    if (this.mode !== 'window')
+    if (this.mode === 'color')
       this.sampleColor(x, y);
 
     this.refreshUI();
@@ -306,7 +307,13 @@ export class SelectionOverlay {
 
     if (this.mode === 'region') {
       const dims = this.selection ? `${this.selection.width} × ${this.selection.height}  ·  ` : '';
-      this.hud.set_text(`${dims}Arrastra para capturar · Tab: ventanas · C: color · Esc: cancelar`);
+      this.hud.set_text(`${dims}Arrastra para capturar · Tab: ventanas · Esc: cancelar`);
+      this.swatch.visible = false;
+      this.loupeLabel.set_text(
+        this.selection
+          ? `${this.selection.width}×${this.selection.height}  (${Math.round(this.curX)}, ${Math.round(this.curY)})`
+          : `(${Math.round(this.curX)}, ${Math.round(this.curY)})`,
+      );
       this.loupe.visible = true;
     } else if (this.mode === 'window') {
       const win = this.windows[this.selectedWindowIdx];
@@ -321,6 +328,7 @@ export class SelectionOverlay {
       this.loupe.visible = false;
     } else {
       this.hud.set_text(`Selector de color: ${this.lastHex}  ·  Clic/Enter: copiar · Esc: cancelar`);
+      this.swatch.visible = true;
       this.loupe.visible = true;
     }
 

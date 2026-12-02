@@ -22,6 +22,7 @@ import {
 } from '../src/ui/editor/model';
 import { exportAnnotatedPng } from '../src/ui/editor/render';
 import { formatSelectedWords, parseTesseractTsv, selectWordsInRect } from '../src/ui/ocr/engine';
+import { buildGstPipeline, isAnimatedFormat } from '../src/ui/recorder/engine';
 import { stitchFramesToPng } from '../src/ui/stitcher/stitch';
 
 function assertEq(actual: unknown, expected: unknown, label: string): void {
@@ -186,5 +187,28 @@ assertEq(stitchRes.usedFrames, 2, 'stitchFramesToPng uses both frames');
 assertEq(stitchRes.height, 240, 'stitchFramesToPng detects exact 60px scroll shift (180+60)');
 for (const p of [f1, f2, stitchedOut])
   Gio.File.new_for_path(p).delete(null);
+
+// 11. Phase 5 GStreamer recording pipeline builder
+assertEq(isAnimatedFormat('gif'), true, 'gif is animated format');
+assertEq(isAnimatedFormat('mp4'), false, 'mp4 is video format');
+const mp4Pipe = buildGstPipeline(
+  77,
+  { format: 'mp4', fps: 60, desktopAudio: true, micAudio: true, micDevice: 'alsa_input.usb_mic' },
+  '/tmp/rec.mp4',
+  el => el === 'x264enc' || el === 'avenc_aac',
+);
+assertEq(mp4Pipe.includes('pipewiresrc path=77'), true, 'mp4 pipeline uses PipeWire node');
+assertEq(mp4Pipe.includes('audiomixer name=amix'), true, 'mp4 pipeline mixes desktop + mic audio');
+assertEq(mp4Pipe.includes('device="alsa_input.usb_mic"'), true, 'mp4 pipeline uses selected mic device');
+assertEq(mp4Pipe.includes('mp4mux name=mux'), true, 'mp4 pipeline muxes MP4');
+
+const gifPipe = buildGstPipeline(
+  88,
+  { format: 'gif', fps: 15, desktopAudio: true, micAudio: true },
+  '/dev/shm/tmp.mkv',
+  el => el === 'x264enc',
+);
+assertEq(gifPipe.includes('pulsesrc'), false, 'animated gif pipeline omits audio tracks');
+assertEq(gifPipe.includes('matroskamux'), true, 'animated gif pipeline records temp MKV');
 
 print('ALL SOLERACAPTURE SELF-CHECKS PASSED');

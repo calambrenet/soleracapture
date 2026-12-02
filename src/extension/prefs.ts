@@ -82,6 +82,19 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
     addEntry(ocrGroup, 'ocr-api-model', 'Modelo API OCR (ej. gpt-4o-mini)');
     page.add(ocrGroup);
 
+    const recGroup = new Adw.PreferencesGroup({
+      title: 'Grabación de pantalla y animaciones',
+      description: 'Usa PipeWire + GStreamer (MP4, WebM, MKV) y ffmpeg (GIF, WebP, APNG).',
+    });
+    addEntry(recGroup, 'record-format', 'Formato por defecto (mp4, webm, mkv, gif, webp, apng)');
+    const fpsRow = Adw.SpinRow.new_with_range(5, 60, 5);
+    fpsRow.set_title('FPS por defecto');
+    settings.bind('record-fps', fpsRow, 'value', Gio.SettingsBindFlags.DEFAULT);
+    recGroup.add(fpsRow);
+    addSwitch(recGroup, 'record-desktop-audio', 'Grabar audio del escritorio por defecto');
+    addSwitch(recGroup, 'record-mic-audio', 'Grabar micrófono por defecto');
+    page.add(recGroup);
+
     const sysGroup = new Adw.PreferencesGroup({ title: 'Integración con GNOME' });
     addSwitch(
       sysGroup,
