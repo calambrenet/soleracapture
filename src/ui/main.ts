@@ -1,13 +1,13 @@
 import GLib from 'gi://GLib';
 import * as system from 'system';
-import { resolveSavePath } from '../shared/core';
+import { removeDirRecursive, resolveSavePath } from '../shared/core';
 import { runEditorApp } from './editor/editorWindow';
 import { notifySavedFile } from './helpers';
 import { runOcrApp } from './ocr/ocrWindow';
 import { runPinApp } from './pin';
 import { RecordFormat } from './recorder/engine';
 import { runRecordBarApp } from './recorder/recordBar';
-import { listSortedFrames, removeDirRecursive, stitchFramesToPng } from './stitcher/stitch';
+import { listSortedFrames, stitchFramesToPng } from './stitcher/stitch';
 import { runThumbnailApp } from './thumbnail';
 
 const USAGE = `Uso: soleracapture-ui <modo> <ruta> [opciones]

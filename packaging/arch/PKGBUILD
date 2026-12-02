@@ -36,18 +36,20 @@ makedepends=(
   'typescript'
   'glib2'
 )
+source=("$pkgname-$pkgver.tar.gz::https://github.com/calambrenet/soleracapture/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
 
 build() {
-  cd "$startdir/../.."
+  cd "$srcdir/$pkgname-$pkgver"
   ./scripts/build.sh
 }
 
 check() {
-  cd "$startdir/../.."
+  cd "$srcdir/$pkgname-$pkgver"
   gjs -m dist/tests/core.test.js
 }
 
 package() {
-  cd "$startdir/../.."
+  cd "$srcdir/$pkgname-$pkgver"
   ./scripts/build.sh --no-typecheck --destdir "$pkgdir"
 }

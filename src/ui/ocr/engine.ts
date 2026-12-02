@@ -143,7 +143,9 @@ function runTesseract(imagePath: string, langs: string): { text: string; words: 
   return parseTesseractTsv(stdout || '');
 }
 
-function runHttpOcr(imagePath: string, cfg: OcrConfig): { text: string; words: OcrWord[] } {
+const MAX_OCR_CACHE_ENTRIES = 200;
+
+function buildHttpOcrRequest(imagePath: string, cfg: OcrConfig): { session: any; msg: any } {
   if (!cfg.apiUrl.trim())
     throw new Error('Configura "ocr-api-url" en Preferencias de SoleraCapture para usar OCR por API');
 
@@ -172,9 +174,10 @@ function runHttpOcr(imagePath: string, cfg: OcrConfig): { text: string; words: O
 
   const enc = new TextEncoder().encode(payload);
   msg.set_request_body_from_bytes('application/json', GLib.Bytes.new(enc));
-  const resBytes = session.send_and_read(msg, null);
-  const status = msg.get_status();
-  const body = new TextDecoder().decode(resBytes.toArray());
+  return { session, msg };
+}
+
+function parseHttpOcrResponse(status: number, body: string): { text: string; words: OcrWord[] } {
   if (status < 200 || status >= 300)
     throw new Error(`API OCR devolvió HTTP ${status}: ${body.slice(0, 180)}`);
 
@@ -188,6 +191,30 @@ function runHttpOcr(imagePath: string, cfg: OcrConfig): { text: string; words: O
   return { text, words };
 }
 
+function runHttpOcr(imagePath: string, cfg: OcrConfig): { text: string; words: OcrWord[] } {
+  const { session, msg } = buildHttpOcrRequest(imagePath, cfg);
+  const resBytes = session.send_and_read(msg, null);
+  return parseHttpOcrResponse(msg.get_status(), new TextDecoder().decode(resBytes.toArray()));
+}
+
+function runHttpOcrAsync(imagePath: string, cfg: OcrConfig): Promise<{ text: string; words: OcrWord[] }> {
+  return new Promise((resolve, reject) => {
+    try {
+      const { session, msg } = buildHttpOcrRequest(imagePath, cfg);
+      session.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, null, (_s: any, res: any) => {
+        try {
+          const resBytes = session.send_and_read_finish(res);
+          resolve(parseHttpOcrResponse(msg.get_status(), new TextDecoder().decode(resBytes.toArray())));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
 function computeCacheKey(imagePath: string, cfg: OcrConfig): string {
   const [ok, rawBytes] = Gio.File.new_for_path(imagePath).load_contents(null);
   if (!ok)
@@ -197,20 +224,68 @@ function computeCacheKey(imagePath: string, cfg: OcrConfig): string {
   return GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, tag, -1);
 }
 
+function readOcrCache(cachePath: string, startUs: number): OcrResult | null {
+  if (!GLib.file_test(cachePath, GLib.FileTest.IS_REGULAR))
+    return null;
+  try {
+    const [ok, cachedBytes] = Gio.File.new_for_path(cachePath).load_contents(null);
+    if (!ok)
+      return null;
+    const parsed = JSON.parse(new TextDecoder().decode(cachedBytes)) as OcrResult;
+    return {
+      ...parsed,
+      cached: true,
+      latencyMs: Math.round((GLib.get_monotonic_time() - startUs) / 1000),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function pruneOcrCache(cacheDir: string): void {
+  try {
+    const folder = Gio.File.new_for_path(cacheDir);
+    if (!folder.query_exists(null))
+      return;
+    const entries: Array<{ name: string; mtime: number }> = [];
+    const en = folder.enumerate_children('standard::name,time::modified', Gio.FileQueryInfoFlags.NONE, null);
+    let info: any;
+    while ((info = en.next_file(null)) !== null) {
+      if (info.get_name().endsWith('.json')) {
+        entries.push({
+          name: info.get_name(),
+          mtime: info.get_modification_date_time?.()?.to_unix() ?? 0,
+        });
+      }
+    }
+    en.close(null);
+    if (entries.length <= MAX_OCR_CACHE_ENTRIES)
+      return;
+    entries.sort((a, b) => a.mtime - b.mtime);
+    for (let i = 0; i < entries.length - MAX_OCR_CACHE_ENTRIES; i++) {
+      try {
+        folder.get_child(entries[i].name).delete(null);
+      } catch {}
+    }
+  } catch {}
+}
+
+function writeOcrCache(cachePath: string, result: OcrResult): void {
+  try {
+    atomicWriteBytes(cachePath, new TextEncoder().encode(JSON.stringify(result)));
+    pruneOcrCache(getOcrCacheDir());
+  } catch {}
+}
+
 export function runOcr(imagePath: string, config?: Partial<OcrConfig>): OcrResult {
   const cfg: OcrConfig = { ...loadOcrConfig(), ...config };
   const startUs = GLib.get_monotonic_time();
-  const cacheDir = getOcrCacheDir();
-  const cachePath = GLib.build_filenamev([cacheDir, `${computeCacheKey(imagePath, cfg)}.json`]);
+  const cachePath = GLib.build_filenamev([getOcrCacheDir(), `${computeCacheKey(imagePath, cfg)}.json`]);
 
-  if (cfg.useCache && GLib.file_test(cachePath, GLib.FileTest.IS_REGULAR)) {
-    try {
-      const [ok, cachedBytes] = Gio.File.new_for_path(cachePath).load_contents(null);
-      if (ok) {
-        const parsed = JSON.parse(new TextDecoder().decode(cachedBytes)) as OcrResult;
-        return { ...parsed, cached: true, latencyMs: Math.round((GLib.get_monotonic_time() - startUs) / 1000) };
-      }
-    } catch {}
+  if (cfg.useCache) {
+    const cached = readOcrCache(cachePath, startUs);
+    if (cached)
+      return cached;
   }
 
   const out = cfg.backend === 'http' ? runHttpOcr(imagePath, cfg) : runTesseract(imagePath, cfg.langs);
@@ -222,11 +297,8 @@ export function runOcr(imagePath: string, config?: Partial<OcrConfig>): OcrResul
     cached: false,
   };
 
-  if (cfg.useCache) {
-    try {
-      atomicWriteBytes(cachePath, new TextEncoder().encode(JSON.stringify(result)));
-    } catch {}
-  }
+  if (cfg.useCache)
+    writeOcrCache(cachePath, result);
 
   return result;
 }
@@ -275,21 +347,12 @@ export function formatSelectedWords(words: OcrWord[]): string {
 export function runOcrAsync(imagePath: string, config?: Partial<OcrConfig>): Promise<OcrResult> {
   const cfg: OcrConfig = { ...loadOcrConfig(), ...config };
   const startUs = GLib.get_monotonic_time();
-  const cacheDir = getOcrCacheDir();
-  const cachePath = GLib.build_filenamev([cacheDir, `${computeCacheKey(imagePath, cfg)}.json`]);
+  const cachePath = GLib.build_filenamev([getOcrCacheDir(), `${computeCacheKey(imagePath, cfg)}.json`]);
 
-  if (cfg.useCache && GLib.file_test(cachePath, GLib.FileTest.IS_REGULAR)) {
-    try {
-      const [ok, cachedBytes] = Gio.File.new_for_path(cachePath).load_contents(null);
-      if (ok) {
-        const parsed = JSON.parse(new TextDecoder().decode(cachedBytes)) as OcrResult;
-        return Promise.resolve({
-          ...parsed,
-          cached: true,
-          latencyMs: Math.round((GLib.get_monotonic_time() - startUs) / 1000),
-        });
-      }
-    } catch {}
+  if (cfg.useCache) {
+    const cached = readOcrCache(cachePath, startUs);
+    if (cached)
+      return Promise.resolve(cached);
   }
 
   const finish = (out: { text: string; words: OcrWord[] }): OcrResult => {
@@ -300,26 +363,13 @@ export function runOcrAsync(imagePath: string, config?: Partial<OcrConfig>): Pro
       latencyMs: Math.round((GLib.get_monotonic_time() - startUs) / 1000),
       cached: false,
     };
-    if (cfg.useCache) {
-      try {
-        atomicWriteBytes(cachePath, new TextEncoder().encode(JSON.stringify(result)));
-      } catch {}
-    }
+    if (cfg.useCache)
+      writeOcrCache(cachePath, result);
     return result;
   };
 
-  if (cfg.backend === 'http') {
-    return new Promise((resolve, reject) => {
-      GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-        try {
-          resolve(finish(runHttpOcr(imagePath, cfg)));
-        } catch (err) {
-          reject(err);
-        }
-        return GLib.SOURCE_REMOVE;
-      });
-    });
-  }
+  if (cfg.backend === 'http')
+    return runHttpOcrAsync(imagePath, cfg).then(finish);
 
   const execTesseractAsync = (langs: string): Promise<OcrResult> =>
     new Promise((resolve, reject) => {

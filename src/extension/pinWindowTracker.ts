@@ -7,6 +7,7 @@ import {
 
 export class PinWindowTracker {
   private createdId = 0;
+  private watched = new Map<any, { titleId: number; unmanagedId: number }>();
 
   enable(): void {
     this.createdId = global.display.connect('window-created', (_d: any, metaWin: any) => {
@@ -19,6 +20,28 @@ export class PinWindowTracker {
       global.display.disconnect(this.createdId);
       this.createdId = 0;
     }
+    for (const [metaWin, ids] of this.watched) {
+      try {
+        metaWin.disconnect(ids.titleId);
+      } catch {}
+      try {
+        metaWin.disconnect(ids.unmanagedId);
+      } catch {}
+    }
+    this.watched.clear();
+  }
+
+  private unwatch(metaWin: any): void {
+    const ids = this.watched.get(metaWin);
+    if (!ids)
+      return;
+    this.watched.delete(metaWin);
+    try {
+      metaWin.disconnect(ids.titleId);
+    } catch {}
+    try {
+      metaWin.disconnect(ids.unmanagedId);
+    } catch {}
   }
 
   private inspectWindow(metaWin: any): void {
@@ -29,14 +52,12 @@ export class PinWindowTracker {
     // Title may arrive one tick after window-created on Wayland
     const titleId = metaWin.connect('notify::title', () => {
       if (this.applyIfMatching(metaWin, metaWin.get_title?.() || ''))
-        metaWin.disconnect(titleId);
+        this.unwatch(metaWin);
     });
     const unmanagedId = metaWin.connect('unmanaged', () => {
-      try {
-        metaWin.disconnect(titleId);
-      } catch {}
-      metaWin.disconnect(unmanagedId);
+      this.unwatch(metaWin);
     });
+    this.watched.set(metaWin, { titleId, unmanagedId });
   }
 
   private applyIfMatching(metaWin: any, title: string): boolean {

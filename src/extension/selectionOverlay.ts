@@ -238,7 +238,7 @@ export class SelectionOverlay {
       return Clutter.EVENT_STOP;
     }
 
-    if (key === Clutter.KEY_c || key === Clutter.KEY_C) {
+    if ((key === Clutter.KEY_c || key === Clutter.KEY_C) && this.mode === 'color') {
       this.finish({ kind: 'color', hex: this.lastHex });
       return Clutter.EVENT_STOP;
     }

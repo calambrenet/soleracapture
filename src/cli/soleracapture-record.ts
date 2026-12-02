@@ -1,7 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as system from 'system';
-import { DBUS_NAME, DBUS_PATH } from '../shared/core';
+import { DBUS_NAME, DBUS_PATH, resolveUiBinary } from '../shared/core';
 import { RecordFormat } from '../ui/recorder/engine';
 
 const USAGE = `Uso: soleracapture-record [opciones]
@@ -119,12 +119,7 @@ function main(): void {
   if (autostart) uiArgs.push('--autostart');
   if (output) uiArgs.push('--output', output);
 
-  const localUi = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'soleracapture-ui']);
-  const uiBin = GLib.file_test(localUi, GLib.FileTest.IS_EXECUTABLE)
-    ? localUi
-    : (GLib.find_program_in_path('soleracapture-ui') || localUi);
-
-  Gio.Subprocess.new([uiBin, ...uiArgs], Gio.SubprocessFlags.NONE);
+  Gio.Subprocess.new([resolveUiBinary(), ...uiArgs], Gio.SubprocessFlags.NONE);
 }
 
 try {

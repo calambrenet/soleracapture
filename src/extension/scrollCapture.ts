@@ -3,7 +3,7 @@ import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { atomicWriteBytes, Rect } from '../shared/core';
+import { atomicWriteBytes, Rect, removeDirRecursive } from '../shared/core';
 
 export class ScrollCaptureSession {
   private border: any = null;
@@ -80,7 +80,7 @@ export class ScrollCaptureSession {
     if (this.stopped)
       return;
     this.cleanupUi();
-    this.cleanupDir();
+    removeDirRecursive(this.sessionDir);
     this.onCancel();
   }
 
@@ -138,19 +138,5 @@ export class ScrollCaptureSession {
     this.hud?.destroy();
     this.hud = null;
     this.statusLabel = null;
-  }
-
-  private cleanupDir(): void {
-    try {
-      const dir = Gio.File.new_for_path(this.sessionDir);
-      if (!dir.query_exists(null))
-        return;
-      const en = dir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
-      let info: any;
-      while ((info = en.next_file(null)) !== null)
-        dir.get_child(info.get_name()).delete(null);
-      en.close(null);
-      dir.delete(null);
-    } catch {}
   }
 }

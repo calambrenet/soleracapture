@@ -7,6 +7,7 @@ import {
   clampZoom,
   computeThumbnailPosition,
   formatFilename,
+  mergeKeybindingBackup,
   normalizeRect,
   parseShotArgs,
   rectsIntersect,
@@ -190,30 +191,41 @@ assertEq(stitchRes.height, 240, 'stitchFramesToPng detects exact 60px scroll shi
 for (const p of [f1, f2, stitchedOut])
   Gio.File.new_for_path(p).delete(null);
 
-// 11. Phase 5 GStreamer recording pipeline builder
+// 11. Phase 5 GStreamer recording pipeline builder (property-based, no string interpolation)
 assertEq(isAnimatedFormat('gif'), true, 'gif is animated format');
 assertEq(isAnimatedFormat('mp4'), false, 'mp4 is video format');
 const mp4Pipe = buildGstPipeline(
   77,
-  { format: 'mp4', fps: 60, desktopAudio: true, micAudio: true, micDevice: 'alsa_input.usb_mic' },
-  '/tmp/rec.mp4',
+  { format: 'mp4', fps: 60, desktopAudio: true, micAudio: true },
   el => el === 'x264enc' || el === 'avenc_aac',
 );
 assertEq(mp4Pipe.includes('pipewiresrc path=77'), true, 'mp4 pipeline uses PipeWire node');
 assertEq(mp4Pipe.includes('audiomixer name=amix'), true, 'mp4 pipeline mixes desktop + mic audio');
-assertEq(mp4Pipe.includes('device="alsa_input.usb_mic"'), true, 'mp4 pipeline uses selected mic device');
-assertEq(mp4Pipe.includes('mp4mux name=mux'), true, 'mp4 pipeline muxes MP4');
+assertEq(mp4Pipe.includes('pulsesrc name=micsrc'), true, 'mp4 pipeline uses named mic element');
+assertEq(mp4Pipe.includes('filesink name=sink'), true, 'mp4 pipeline uses named filesink');
 
 const gifPipe = buildGstPipeline(
   88,
   { format: 'gif', fps: 15, desktopAudio: true, micAudio: true },
-  '/dev/shm/tmp.mkv',
   el => el === 'x264enc',
 );
 assertEq(gifPipe.includes('pulsesrc'), false, 'animated gif pipeline omits audio tracks');
 assertEq(gifPipe.includes('matroskamux'), true, 'animated gif pipeline records temp MKV');
 
-// 12. Phase 6 HDR HEIC/AVIF export, HDR->SDR tonemap, and ES/EN i18n
+// 12. Phase 6 HDR HEIC/AVIF export, HDR->SDR tonemap, ES/EN i18n, and keybinding backup merge
+const mergedKb = JSON.parse(
+  mergeKeybindingBackup(
+    JSON.stringify({ 'show-screenshot-ui': ['Print'] }),
+    ['show-screenshot-ui', 'show-screen-recording-ui'],
+    k => (k === 'show-screen-recording-ui' ? ['<Ctrl><Shift><Alt>R'] : []),
+  ),
+);
+assertEq(
+  mergedKb,
+  { 'show-screenshot-ui': ['Print'], 'show-screen-recording-ui': ['<Ctrl><Shift><Alt>R'] },
+  'mergeKeybindingBackup preserves old keys and snapshots newly added keys',
+);
+
 assertEq(replaceExtension('/tmp/shot.png', 'hdr-heic'), '/tmp/shot.heic', 'replaceExtension -> heic');
 assertEq(replaceExtension('/tmp/shot.png', 'hdr-avif'), '/tmp/shot.avif', 'replaceExtension -> avif');
 assertEq(t('capture.region', 'en'), 'Capture region (Print)', 'i18n EN');
@@ -222,7 +234,6 @@ assertEq(t('capture.region', 'es'), 'Capturar región (Print)', 'i18n ES');
 const hdrPipe = buildGstPipeline(
   99,
   { format: 'mp4', fps: 30, desktopAudio: false, micAudio: false, hdrTonemap: true },
-  '/tmp/hdr.mp4',
   el => el === 'x264enc',
 );
 assertEq(hdrPipe.includes('colorimetry=bt709'), true, 'hdrTonemap adds bt709 colorimetry caps');

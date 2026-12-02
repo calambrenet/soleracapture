@@ -62,6 +62,92 @@ const TOOL_BUTTONS: Array<{ id: ToolId; icon: string; tip: string }> = [
 
 const COLOR_PRESETS = ['#EF4444', '#F59E0B', '#22C55E', '#3B82F6', '#A855F7', '#FFFFFF', '#111827'];
 
+interface ToolStripCallbacks {
+  initialTool: ToolId;
+  initialColor: string;
+  initialStrokeWidth: number;
+  onToolChange: (tool: ToolId) => void;
+  onColorChange: (hex: string) => void;
+  onStrokeWidthChange: (width: number) => void;
+  onBlurChange: (blur: boolean) => void;
+}
+
+function buildToolStrip(cb: ToolStripCallbacks): { box: any; toggles: Map<ToolId, any> } {
+  const toolBar = new Gtk.Box({
+    orientation: Gtk.Orientation.HORIZONTAL,
+    spacing: 4,
+    halign: Gtk.Align.CENTER,
+    margin_top: 6,
+    margin_bottom: 6,
+    margin_start: 8,
+    margin_end: 8,
+  });
+
+  const toggles = new Map<ToolId, any>();
+  let firstToggle: any = null;
+  for (const def of TOOL_BUTTONS) {
+    const btn = new Gtk.ToggleButton({
+      icon_name: def.icon,
+      tooltip_text: def.tip,
+      active: def.id === cb.initialTool,
+    });
+    if (firstToggle)
+      btn.set_group(firstToggle);
+    else
+      firstToggle = btn;
+    btn.connect('toggled', () => {
+      if (btn.active)
+        cb.onToolChange(def.id);
+    });
+    toggles.set(def.id, btn);
+    toolBar.append(btn);
+  }
+
+  toolBar.append(new Gtk.Separator({ orientation: Gtk.Orientation.VERTICAL }));
+
+  const colorDialog = new Gtk.ColorDialog();
+  const colorBtn = new Gtk.ColorDialogButton({ dialog: colorDialog, tooltip_text: 'Color personalizado' });
+  const initialRgba = new Gdk.RGBA();
+  initialRgba.parse(cb.initialColor);
+  colorBtn.set_rgba(initialRgba);
+  colorBtn.connect('notify::rgba', () => {
+    const c = colorBtn.get_rgba();
+    cb.onColorChange(rgbToHex(c.red * 255, c.green * 255, c.blue * 255));
+  });
+  toolBar.append(colorBtn);
+
+  for (const hex of COLOR_PRESETS) {
+    const sw = new Gtk.Button({ tooltip_text: hex, width_request: 22, height_request: 22 });
+    const p = new Gtk.CssProvider();
+    p.load_from_string(`button { background: ${hex}; min-width: 18px; min-height: 18px; padding: 0; border-radius: 999px; border: 1px solid rgba(255,255,255,0.35); }`);
+    sw.get_style_context().add_provider(p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+    sw.connect('clicked', () => {
+      cb.onColorChange(hex);
+      const rgba = new Gdk.RGBA();
+      rgba.parse(hex);
+      colorBtn.set_rgba(rgba);
+    });
+    toolBar.append(sw);
+  }
+
+  toolBar.append(new Gtk.Separator({ orientation: Gtk.Orientation.VERTICAL }));
+
+  const widthSpin = Gtk.SpinButton.new_with_range(1, 24, 1);
+  widthSpin.set_value(cb.initialStrokeWidth);
+  widthSpin.set_tooltip_text('Grosor de trazo');
+  widthSpin.connect('value-changed', () => cb.onStrokeWidthChange(widthSpin.get_value_as_int()));
+  toolBar.append(widthSpin);
+
+  const blurToggle = new Gtk.ToggleButton({
+    icon_name: 'view-conceal-symbolic',
+    tooltip_text: 'Alternar Mosaico pixelado / Blur suave (herramienta G)',
+  });
+  blurToggle.connect('toggled', () => cb.onBlurChange(blurToggle.active));
+  toolBar.append(blurToggle);
+
+  return { box: toolBar, toggles };
+}
+
 export function runEditorApp(opts: EditorOptions): number {
   const app = new Adw.Application({
     application_id: 'org.soleralinux.Capture.Editor',
@@ -188,86 +274,26 @@ export function runEditorApp(opts: EditorOptions): number {
     toolbarView.add_top_bar(header);
 
     // Compact grouped tool strip (HyprCapture / Omarchy style)
-    const toolBar = new Gtk.Box({
-      orientation: Gtk.Orientation.HORIZONTAL,
-      spacing: 4,
-      halign: Gtk.Align.CENTER,
-      margin_top: 6,
-      margin_bottom: 6,
-      margin_start: 8,
-      margin_end: 8,
-    });
-
-    const toolToggleMap = new Map<ToolId, any>();
-    let firstToggle: any = null;
-    for (const def of TOOL_BUTTONS) {
-      const btn = new Gtk.ToggleButton({
-        icon_name: def.icon,
-        tooltip_text: def.tip,
-        active: def.id === activeTool,
-      });
-      if (firstToggle)
-        btn.set_group(firstToggle);
-      else
-        firstToggle = btn;
-      btn.connect('toggled', () => {
-        if (btn.active) {
-          activeTool = def.id;
-          if (activeTool !== 'select')
-            selectedId = null;
-          canvas.queue_draw();
-        }
-      });
-      toolToggleMap.set(def.id, btn);
-      toolBar.append(btn);
-    }
-
-    toolBar.append(new Gtk.Separator({ orientation: Gtk.Orientation.VERTICAL }));
-
-    // Color picker + curated presets
-    const colorDialog = new Gtk.ColorDialog();
-    const colorBtn = new Gtk.ColorDialogButton({ dialog: colorDialog, tooltip_text: 'Color personalizado' });
-    const initialRgba = new Gdk.RGBA();
-    initialRgba.parse(activeColor);
-    colorBtn.set_rgba(initialRgba);
-    colorBtn.connect('notify::rgba', () => {
-      const c = colorBtn.get_rgba();
-      activeColor = rgbToHex(c.red * 255, c.green * 255, c.blue * 255);
-    });
-    toolBar.append(colorBtn);
-
-    for (const hex of COLOR_PRESETS) {
-      const sw = new Gtk.Button({ tooltip_text: hex, width_request: 22, height_request: 22 });
-      const p = new Gtk.CssProvider();
-      p.load_from_string(`button { background: ${hex}; min-width: 18px; min-height: 18px; padding: 0; border-radius: 999px; border: 1px solid rgba(255,255,255,0.35); }`);
-      sw.get_style_context().add_provider(p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
-      sw.connect('clicked', () => {
+    const { box: toolBar, toggles: toolToggleMap } = buildToolStrip({
+      initialTool: activeTool,
+      initialColor: activeColor,
+      initialStrokeWidth: strokeWidth,
+      onToolChange: id => {
+        activeTool = id;
+        if (activeTool !== 'select')
+          selectedId = null;
+        canvas.queue_draw();
+      },
+      onColorChange: hex => {
         activeColor = hex;
-        const rgba = new Gdk.RGBA();
-        rgba.parse(hex);
-        colorBtn.set_rgba(rgba);
-      });
-      toolBar.append(sw);
-    }
-
-    toolBar.append(new Gtk.Separator({ orientation: Gtk.Orientation.VERTICAL }));
-
-    const widthSpin = Gtk.SpinButton.new_with_range(1, 24, 1);
-    widthSpin.set_value(strokeWidth);
-    widthSpin.set_tooltip_text('Grosor de trazo');
-    widthSpin.connect('value-changed', () => {
-      strokeWidth = widthSpin.get_value_as_int();
+      },
+      onStrokeWidthChange: width => {
+        strokeWidth = width;
+      },
+      onBlurChange: blur => {
+        mosaicBlur = blur;
+      },
     });
-    toolBar.append(widthSpin);
-
-    const blurToggle = new Gtk.ToggleButton({
-      icon_name: 'view-conceal-symbolic',
-      tooltip_text: 'Alternar Mosaico pixelado / Blur suave (herramienta G)',
-    });
-    blurToggle.connect('toggled', () => {
-      mosaicBlur = blurToggle.active;
-    });
-    toolBar.append(blurToggle);
 
     // Canvas
     const canvas = new Gtk.DrawingArea({ hexpand: true, vexpand: true });

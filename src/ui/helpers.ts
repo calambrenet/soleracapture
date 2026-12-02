@@ -2,7 +2,7 @@ import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
-import { DBUS_NAME, DBUS_PATH } from '../shared/core';
+import { DBUS_NAME, DBUS_PATH, resolveUiBinary } from '../shared/core';
 
 const UI_CSS = `
 window.soleracapture-card {
@@ -77,13 +77,6 @@ export function attachFileDragSource(widget: any, imagePath: string, texture: an
     void gdkDrag;
   });
   widget.add_controller(drag);
-}
-
-export function resolveUiBinary(): string {
-  const localBin = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'soleracapture-ui']);
-  if (GLib.file_test(localBin, GLib.FileTest.IS_EXECUTABLE))
-    return localBin;
-  return GLib.find_program_in_path('soleracapture-ui') || localBin;
 }
 
 export function spawnUi(args: string[]): void {

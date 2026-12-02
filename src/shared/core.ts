@@ -163,6 +163,52 @@ export function atomicWriteBytes(filePath: string, bytes: any): string {
   return filePath;
 }
 
+export function resolveUiBinary(): string {
+  const localBin = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'soleracapture-ui']);
+  if (GLib.file_test(localBin, GLib.FileTest.IS_EXECUTABLE))
+    return localBin;
+  return GLib.find_program_in_path('soleracapture-ui') || localBin;
+}
+
+export function removeDirRecursive(dirPath: string): void {
+  try {
+    const dir = Gio.File.new_for_path(dirPath);
+    if (!dir.query_exists(null))
+      return;
+    const en = dir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+    let info: any;
+    while ((info = en.next_file(null)) !== null)
+      dir.get_child(info.get_name()).delete(null);
+    en.close(null);
+    dir.delete(null);
+  } catch {}
+}
+
+/**
+ * Merges any newly overridden GNOME keys into an existing JSON backup without
+ * overwriting previously backed-up values.
+ */
+export function mergeKeybindingBackup(
+  existingJson: string,
+  keys: readonly string[],
+  readCurrent: (key: string) => string[],
+): string {
+  let backup: Record<string, string[]> = {};
+  if (existingJson) {
+    try {
+      const parsed = JSON.parse(existingJson);
+      if (parsed && typeof parsed === 'object')
+        backup = parsed as Record<string, string[]>;
+    } catch {}
+  }
+
+  for (const key of keys) {
+    if (!Array.isArray(backup[key]))
+      backup[key] = readCurrent(key);
+  }
+  return JSON.stringify(backup);
+}
+
 export function clampZoom(scale: number): number {
   return Math.max(0.25, Math.min(4.0, Math.round(scale * 100) / 100));
 }

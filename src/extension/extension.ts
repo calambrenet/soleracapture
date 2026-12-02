@@ -2,7 +2,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
-import { Rect, resolveSavePath } from '../shared/core';
+import { Rect, resolveSavePath, resolveUiBinary } from '../shared/core';
 import {
   captureDirectScreen,
   captureFrozenStage,
@@ -10,6 +10,7 @@ import {
   compositeTextureToPng,
   copyTextToClipboard,
   deliverCapture,
+  destroyNotificationSource,
   getEffectiveSaveDir,
   listCaptureWindows,
   notifySavedInShell,
@@ -81,6 +82,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
     this.indicator = null;
     this.keybindings?.disable();
     this.keybindings = null;
+    destroyNotificationSource();
     this.settings = null;
   }
 
@@ -206,11 +208,8 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   }
 
   private spawnUiHelper(args: string[]): void {
-    const localUi = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'soleracapture-ui']);
-    const uiBin = GLib.file_test(localUi, GLib.FileTest.IS_EXECUTABLE)
-      ? localUi
-      : GLib.find_program_in_path('soleracapture-ui');
-    if (!uiBin) {
+    const uiBin = resolveUiBinary();
+    if (!GLib.file_test(uiBin, GLib.FileTest.IS_EXECUTABLE)) {
       Main.notify('SoleraCapture', 'No se encontró soleracapture-ui en el PATH');
       return;
     }

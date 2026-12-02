@@ -6,6 +6,7 @@ import {
   DBUS_NAME,
   DBUS_PATH,
   parseShotArgs,
+  resolveUiBinary,
 } from '../shared/core';
 
 const USAGE = `Uso: soleracapture-shot [opciones]
@@ -81,10 +82,7 @@ function main(): void {
 
   if (opts.pin || opts.editor) {
     const uiFlag = opts.editor ? '--editor' : '--pin';
-    const localUi = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'soleracapture-ui']);
-    const uiBin = GLib.file_test(localUi, GLib.FileTest.IS_EXECUTABLE)
-      ? localUi
-      : (GLib.find_program_in_path('soleracapture-ui') || localUi);
+    const uiBin = resolveUiBinary();
     if (opts.outputPath) {
       const [ok, contents] = Gio.File.new_for_path(path).load_contents(null);
       if (ok)

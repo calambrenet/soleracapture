@@ -4,7 +4,7 @@ import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk?version=4.0';
 import { deleteFileQuietly, installUiCss } from '../helpers';
 import { loadImageSurface } from '../editor/render';
-import { OcrResult, runOcr } from './engine';
+import { OcrResult, runOcrAsync } from './engine';
 
 export interface OcrWindowOptions {
   imagePath: string;
@@ -23,14 +23,8 @@ export function runOcrApp(opts: OcrWindowOptions): number {
     const baseSurface = loadImageSurface(opts.imagePath);
     const imgW = baseSurface.getWidth();
     const imgH = baseSurface.getHeight();
-
     let result: OcrResult | null = null;
-    let errorMsg = '';
-    try {
-      result = runOcr(opts.imagePath);
-    } catch (err) {
-      errorMsg = err instanceof Error ? err.message : String(err);
-    }
+    let closed = false;
 
     const win = new Adw.ApplicationWindow({
       application: app,
@@ -45,10 +39,7 @@ export function runOcrApp(opts: OcrWindowOptions): number {
     const toolbarView = new Adw.ToolbarView();
     const header = new Adw.HeaderBar();
 
-    const statusText = result
-      ? `${result.engine} · ${result.latencyMs} ms · ${result.words.length} palabras${result.cached ? ' (caché)' : ''}`
-      : 'Error OCR';
-    const statusLabel = new Gtk.Label({ label: statusText });
+    const statusLabel = new Gtk.Label({ label: 'Analizando texto (OCR)…' });
     statusLabel.add_css_class('dim-label');
     header.pack_start(statusLabel);
 
@@ -119,10 +110,7 @@ export function runOcrApp(opts: OcrWindowOptions): number {
       left_margin: 12,
       right_margin: 12,
     });
-    textView.get_buffer().set_text(
-      result ? (result.text || '(No se detectó texto)') : `Error: ${errorMsg}`,
-      -1,
-    );
+    textView.get_buffer().set_text('Analizando imagen…', -1);
     const scroller = new Gtk.ScrolledWindow({ child: textView, min_content_width: 320 });
     paned.set_end_child(scroller);
 
@@ -149,12 +137,31 @@ export function runOcrApp(opts: OcrWindowOptions): number {
     win.set_content(toastOverlay);
 
     win.connect('close-request', () => {
+      closed = true;
       if (opts.isTemp)
         deleteFileQuietly(opts.imagePath);
       return false;
     });
 
     win.present();
+
+    runOcrAsync(opts.imagePath)
+      .then(res => {
+        if (closed)
+          return;
+        result = res;
+        statusLabel.set_label(
+          `${res.engine} · ${res.latencyMs} ms · ${res.words.length} palabras${res.cached ? ' (caché)' : ''}`,
+        );
+        textView.get_buffer().set_text(res.text || '(No se detectó texto)', -1);
+        canvas.queue_draw();
+      })
+      .catch(err => {
+        if (closed)
+          return;
+        statusLabel.set_label('Error OCR');
+        textView.get_buffer().set_text(`Error: ${err instanceof Error ? err.message : String(err)}`, -1);
+      });
   });
 
   return app.run([]);

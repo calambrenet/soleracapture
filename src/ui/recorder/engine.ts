@@ -55,12 +55,12 @@ export function isAnimatedFormat(fmt: RecordFormat): boolean {
 
 export function buildGstPipeline(
   nodeId: number,
-  opts: Pick<RecordOptions, 'format' | 'fps' | 'desktopAudio' | 'micAudio' | 'micDevice' | 'hdrTonemap'>,
-  targetFile: string,
+  opts: Pick<RecordOptions, 'format' | 'fps' | 'desktopAudio' | 'micAudio' | 'hdrTonemap'>,
   hasElement: (name: string) => boolean = name => Boolean(Gst.ElementFactory.find(name)),
 ): string {
   const isAnim = isAnimatedFormat(opts.format);
   const fps = Math.max(5, Math.min(60, Math.round(opts.fps || 30)));
+  const safeNodeId = Math.max(0, Math.floor(Number(nodeId) || 0));
   const useWebm = opts.format === 'webm';
 
   let vEnc = '';
@@ -86,26 +86,23 @@ export function buildGstPipeline(
     aEnc = hasElement('avenc_aac') ? 'avenc_aac ! aacparse' : 'opusenc ! opusparse';
   }
 
-  const escapedOut = targetFile.replaceAll('"', '\\"');
   const colorCaps = opts.hdrTonemap ? ',colorimetry=bt709' : '';
-  // videorate guarantees constant-rate video frames so MP4/WebM A/V interleaving never stalls playbin3/Showtime
+  // User-supplied file paths and mic device names are set via GObject properties, never interpolated into parse_launch
   const parts: string[] = [
-    `pipewiresrc path=${nodeId} do-timestamp=true keepalive-time=1000 resend-last=true`,
+    `pipewiresrc path=${safeNodeId} do-timestamp=true keepalive-time=1000 resend-last=true`,
     '! videorate ! videoconvert',
     `! video/x-raw,format=I420${colorCaps},framerate=${fps}/1 ! queue max-size-buffers=0 max-size-time=0 max-size-bytes=0`,
     `! ${vEnc} ! mux.`,
-    `${mux} ! filesink location="${escapedOut}"`,
+    `${mux} ! filesink name=sink`,
   ];
 
   // Animated image formats (GIF/WebP/APNG) don't carry audio
   if (!isAnim && (opts.desktopAudio || opts.micAudio)) {
     const audioSources: string[] = [];
     if (opts.desktopAudio)
-      audioSources.push('pulsesrc device="@DEFAULT_MONITOR@" ! audioconvert ! audioresample ! queue max-size-buffers=0 max-size-time=0 max-size-bytes=0');
-    if (opts.micAudio) {
-      const micDev = (opts.micDevice || '@DEFAULT_SOURCE@').replaceAll('"', '\\"');
-      audioSources.push(`pulsesrc device="${micDev}" ! audioconvert ! audioresample ! queue max-size-buffers=0 max-size-time=0 max-size-bytes=0`);
-    }
+      audioSources.push('pulsesrc name=desktopsrc device="@DEFAULT_MONITOR@" ! audioconvert ! audioresample ! queue max-size-buffers=0 max-size-time=0 max-size-bytes=0');
+    if (opts.micAudio)
+      audioSources.push('pulsesrc name=micsrc ! audioconvert ! audioresample ! queue max-size-buffers=0 max-size-time=0 max-size-bytes=0');
 
     if (audioSources.length === 1) {
       parts.push(`${audioSources[0]} ! ${aEnc} ! mux.`);
@@ -364,8 +361,12 @@ export class ScreenRecorder {
       ? (this.tempMkvPath = createShmTempPath('soleracapture-rec').replace(/\.png$/, '.mkv'))
       : this.opts.outputPath;
 
-    const desc = buildGstPipeline(nodeId, this.opts, gstTarget);
+    const desc = buildGstPipeline(nodeId, this.opts);
     this.pipeline = Gst.parse_launch(desc);
+    this.pipeline.get_by_name('sink')?.set_property('location', gstTarget);
+    const micSrc = this.pipeline.get_by_name('micsrc');
+    if (micSrc)
+      micSrc.set_property('device', this.opts.micDevice || '@DEFAULT_SOURCE@');
     this.pipeline.set_state(Gst.State.PLAYING);
   }
 

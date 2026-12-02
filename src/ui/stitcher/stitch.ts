@@ -170,17 +170,3 @@ export function listSortedFrames(dirPath: string): string[] {
   names.sort();
   return names.map(n => GLib.build_filenamev([dirPath, n]));
 }
-
-export function removeDirRecursive(dirPath: string): void {
-  try {
-    const dir = Gio.File.new_for_path(dirPath);
-    if (!dir.query_exists(null))
-      return;
-    const en = dir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
-    let info: any;
-    while ((info = en.next_file(null)) !== null)
-      dir.get_child(info.get_name()).delete(null);
-    en.close(null);
-    dir.delete(null);
-  } catch {}
-}

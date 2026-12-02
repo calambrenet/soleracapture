@@ -2,6 +2,7 @@ import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { mergeKeybindingBackup } from '../shared/core';
 
 const GNOME_KEYBINDING_SCHEMA = 'org.gnome.shell.keybindings';
 const OVERRIDDEN_KEYS = ['show-screenshot-ui', 'screenshot', 'screenshot-window', 'show-screen-recording-ui'] as const;
@@ -72,13 +73,13 @@ export class KeybindingManager {
   }
 
   private overrideGnomeKeybindings(): void {
-    // Only snapshot GNOME defaults if no backup exists yet (protects against shell restarts)
-    if (!this.settings.get_string('saved-gnome-keybindings')) {
-      const backup: Record<string, string[]> = {};
-      for (const key of OVERRIDDEN_KEYS)
-        backup[key] = this.gnomeKeybindings.get_strv(key);
-      this.settings.set_string('saved-gnome-keybindings', JSON.stringify(backup));
-    }
+    // Merge any newly overridden keys into existing backup without clobbering older snapshots
+    const merged = mergeKeybindingBackup(
+      this.settings.get_string('saved-gnome-keybindings'),
+      OVERRIDDEN_KEYS,
+      key => this.gnomeKeybindings.get_strv(key),
+    );
+    this.settings.set_string('saved-gnome-keybindings', merged);
 
     for (const key of OVERRIDDEN_KEYS)
       this.gnomeKeybindings.set_strv(key, []);

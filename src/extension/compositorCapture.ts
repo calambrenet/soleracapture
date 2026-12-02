@@ -11,6 +11,7 @@ import {
   Rect,
   rectsIntersect,
   resolveSavePath,
+  resolveUiBinary,
   rgbToHex,
   WindowInfo,
 } from '../shared/core';
@@ -216,11 +217,15 @@ export function getEffectiveSaveDir(settings: any): string {
   return GLib.build_filenamev([pictures, 'Screenshots']);
 }
 
-function findUiBinary(): string | null {
-  const localBin = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'soleracapture-ui']);
-  if (GLib.file_test(localBin, GLib.FileTest.IS_EXECUTABLE))
-    return localBin;
-  return GLib.find_program_in_path('soleracapture-ui');
+let sharedNotifSource: any = null;
+
+export function destroyNotificationSource(): void {
+  if (sharedNotifSource) {
+    try {
+      sharedNotifSource.destroy();
+    } catch {}
+    sharedNotifSource = null;
+  }
 }
 
 export function notifySavedInShell(title: string, body: string, filePath: string): void {
@@ -238,14 +243,19 @@ export function notifySavedInShell(title: string, body: string, filePath: string
   };
 
   try {
-    const source = new MessageTray.Source({
-      title: 'SoleraCapture',
-      iconName,
-    });
-    Main.messageTray.add(source);
+    if (!sharedNotifSource) {
+      sharedNotifSource = new MessageTray.Source({
+        title: 'SoleraCapture',
+        iconName: 'camera-photo-symbolic',
+      });
+      sharedNotifSource.connect('destroy', () => {
+        sharedNotifSource = null;
+      });
+      Main.messageTray.add(sharedNotifSource);
+    }
 
     const notification = new MessageTray.Notification({
-      source,
+      source: sharedNotifSource,
       title,
       body,
       iconName,
@@ -255,7 +265,7 @@ export function notifySavedInShell(title: string, body: string, filePath: string
       notification.addAction('Abrir', openTarget);
       notification.connect('activated', openTarget);
     }
-    source.addNotification(notification);
+    sharedNotifSource.addNotification(notification);
   } catch (err) {
     logError(err, 'SoleraCapture: fallback de notificación');
     Main.notify(title, body);
@@ -296,8 +306,8 @@ export function deliverCapture(pngBytes: any, settings: any, tempFile: boolean):
     Main.notify('SoleraCapture', 'Captura copiada al portapapeles');
   }
 
-  const uiBin = showThumb ? findUiBinary() : null;
-  if (uiBin) {
+  const uiBin = showThumb ? resolveUiBinary() : null;
+  if (uiBin && GLib.file_test(uiBin, GLib.FileTest.IS_EXECUTABLE)) {
     const thumbPath = savedPath || atomicWriteBytes(createShmTempPath('soleracapture-thumb'), pngBytes);
     const args = [
       uiBin,
