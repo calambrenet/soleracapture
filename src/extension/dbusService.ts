@@ -10,6 +10,7 @@ export interface CaptureServiceBackend {
   pickColorInteractive(): Promise<string>;
   selectRegionInteractive(): Promise<Rect | null>;
   getStageSize(): [number, number];
+  notifySaved(title: string, body: string, filePath: string): void;
 }
 
 export class CaptureDBusService {
@@ -53,6 +54,9 @@ export class CaptureDBusService {
           );
       },
       GetStageSize: (): [number, number] => this.backend.getStageSize(),
+      NotifySaved: (title: string, body: string, filePath: string): void => {
+        this.backend.notifySaved(title, body, filePath);
+      },
     };
 
     this.exported = Gio.DBusExportedObject.wrapJSObject(DBUS_IFACE_XML, impl);

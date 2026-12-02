@@ -2,6 +2,7 @@ import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
+import { DBUS_NAME, DBUS_PATH } from '../shared/core';
 
 const UI_CSS = `
 window.soleracapture-card {
@@ -118,4 +119,24 @@ export function sendDesktopNotification(title: string, body: string, icon = 'cam
       null,
     );
   } catch {}
+}
+
+export function notifySavedFile(title: string, body: string, filePath: string, icon = 'camera-photo-symbolic'): void {
+  // Delegate to the always-running GNOME Shell extension so the "Abrir" button works even after soleracapture-ui exits
+  try {
+    Gio.DBus.session.call_sync(
+      DBUS_NAME,
+      DBUS_PATH,
+      DBUS_NAME,
+      'NotifySaved',
+      new GLib.Variant('(sss)', [title, body, filePath]),
+      null,
+      Gio.DBusCallFlags.NONE,
+      2000,
+      null,
+    );
+    return;
+  } catch {
+    sendDesktopNotification(title, body, icon);
+  }
 }

@@ -39,6 +39,11 @@ export const DBUS_IFACE_XML = `
       <arg type="i" direction="out" name="width"/>
       <arg type="i" direction="out" name="height"/>
     </method>
+    <method name="NotifySaved">
+      <arg type="s" direction="in" name="title"/>
+      <arg type="s" direction="in" name="body"/>
+      <arg type="s" direction="in" name="filePath"/>
+    </method>
   </interface>
 </node>
 `;

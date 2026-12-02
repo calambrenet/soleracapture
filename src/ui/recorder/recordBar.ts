@@ -4,7 +4,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import { formatFilename, PIN_WINDOW_PREFIX, Rect } from '../../shared/core';
-import { installUiCss, sendDesktopNotification } from '../helpers';
+import { installUiCss, notifySavedFile, sendDesktopNotification } from '../helpers';
 import { listMicrophones, RecordFormat, RecordOptions, ScreenRecorder } from './engine';
 
 export interface RecordBarOptions {
@@ -225,9 +225,11 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
         .stop(discard)
         .then(savedPath => {
           if (savedPath) {
-            sendDesktopNotification(
+            notifySavedFile(
               'SoleraCapture',
-              `Grabación guardada en ${GLib.path_get_basename(savedPath)}`,
+              `Grabación guardada: ${GLib.path_get_basename(savedPath)}`,
+              savedPath,
+              'camera-video-symbolic',
             );
             print(savedPath);
           }

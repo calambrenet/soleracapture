@@ -15,6 +15,7 @@ import {
   copyTextureToClipboard,
   deleteFileQuietly,
   installUiCss,
+  notifySavedFile,
   spawnUi,
 } from './helpers';
 import { createLiveTextOverlay } from './ocr/liveText';
@@ -114,7 +115,9 @@ export function runPinApp(opts: PinOptions): number {
       if (parent && !parent.query_exists(null))
         parent.make_directory_with_parents(null);
       Gio.File.new_for_path(opts.imagePath).copy(destFile, Gio.FileCopyFlags.OVERWRITE, null, null);
-      flashBadge(`Guardado: ${GLib.path_get_basename(dest)}`);
+      const base = GLib.path_get_basename(dest);
+      flashBadge(`Guardado: ${base}`);
+      notifySavedFile('SoleraCapture', `Pin guardado: ${base}`, dest);
     };
 
     const addPillBtn = (icon: string, tooltip: string, fn: () => void) => {

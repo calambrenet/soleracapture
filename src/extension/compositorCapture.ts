@@ -4,6 +4,7 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {
   atomicWriteBytes,
   createShmTempPath,
@@ -222,6 +223,45 @@ function findUiBinary(): string | null {
   return GLib.find_program_in_path('soleracapture-ui');
 }
 
+export function notifySavedInShell(title: string, body: string, filePath: string): void {
+  const isVideo = /\.(mp4|webm|mkv)$/i.test(filePath);
+  const iconName = isVideo ? 'camera-video-symbolic' : 'camera-photo-symbolic';
+
+  const openTarget = () => {
+    if (!filePath)
+      return;
+    try {
+      Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(filePath).get_uri(), null);
+    } catch (err) {
+      logError(err, 'SoleraCapture: no se pudo abrir el archivo');
+    }
+  };
+
+  try {
+    const source = new MessageTray.Source({
+      title: 'SoleraCapture',
+      iconName,
+    });
+    Main.messageTray.add(source);
+
+    const notification = new MessageTray.Notification({
+      source,
+      title,
+      body,
+      iconName,
+      isTransient: false,
+    });
+    if (filePath) {
+      notification.addAction('Abrir', openTarget);
+      notification.connect('activated', openTarget);
+    }
+    source.addNotification(notification);
+  } catch (err) {
+    logError(err, 'SoleraCapture: fallback de notificación');
+    Main.notify(title, body);
+  }
+}
+
 export function deliverCapture(pngBytes: any, settings: any, tempFile: boolean): string {
   if (tempFile)
     return atomicWriteBytes(createShmTempPath('soleracapture'), pngBytes);
@@ -244,6 +284,18 @@ export function deliverCapture(pngBytes: any, settings: any, tempFile: boolean):
     atomicWriteBytes(savedPath, pngBytes);
   }
 
+  // Always notify with an "Abrir" action button whenever a file is saved
+  if (savedPath) {
+    const base = GLib.path_get_basename(savedPath);
+    notifySavedInShell(
+      'SoleraCapture',
+      copied ? `Guardada (${base}) y copiada al portapapeles` : `Captura guardada: ${base}`,
+      savedPath,
+    );
+  } else if (copied && !showThumb) {
+    Main.notify('SoleraCapture', 'Captura copiada al portapapeles');
+  }
+
   const uiBin = showThumb ? findUiBinary() : null;
   if (uiBin) {
     const thumbPath = savedPath || atomicWriteBytes(createShmTempPath('soleracapture-thumb'), pngBytes);
@@ -258,18 +310,10 @@ export function deliverCapture(pngBytes: any, settings: any, tempFile: boolean):
       args.push('--temp');
     try {
       Gio.Subprocess.new(args, Gio.SubprocessFlags.NONE);
-      return savedPath;
     } catch (err) {
       logError(err, 'SoleraCapture: no se pudo lanzar soleracapture-ui');
     }
   }
-
-  if (savedPath && copied)
-    Main.notify('SoleraCapture', `Copiada al portapapeles y guardada en ${GLib.path_get_basename(savedPath)}`);
-  else if (savedPath)
-    Main.notify('SoleraCapture', `Guardada en ${GLib.path_get_basename(savedPath)}`);
-  else if (copied)
-    Main.notify('SoleraCapture', 'Captura copiada al portapapeles');
 
   return savedPath;
 }

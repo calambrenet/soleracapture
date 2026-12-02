@@ -2,6 +2,7 @@ import GLib from 'gi://GLib';
 import * as system from 'system';
 import { resolveSavePath } from '../shared/core';
 import { runEditorApp } from './editor/editorWindow';
+import { notifySavedFile } from './helpers';
 import { runOcrApp } from './ocr/ocrWindow';
 import { runPinApp } from './pin';
 import { RecordFormat } from './recorder/engine';
@@ -142,6 +143,7 @@ function main(): number {
     } finally {
       removeDirRecursive(targetPath);
     }
+    notifySavedFile('SoleraCapture', `Captura con scroll guardada: ${GLib.path_get_basename(out)}`, out);
     return runThumbnailApp({ imagePath: out, timeoutSec, isTemp: false });
   }
 

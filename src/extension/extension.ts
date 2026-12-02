@@ -12,6 +12,7 @@ import {
   deliverCapture,
   getEffectiveSaveDir,
   listCaptureWindows,
+  notifySavedInShell,
 } from './compositorCapture';
 import { CaptureDBusService, CaptureServiceBackend } from './dbusService';
 import { KeybindingManager } from './keybindings';
@@ -113,6 +114,10 @@ export default class SoleraCaptureExtension extends Extension implements Capture
 
   getStageSize(): [number, number] {
     return [global.stage.width, global.stage.height];
+  }
+
+  notifySaved(title: string, body: string, filePath: string): void {
+    notifySavedInShell(title, body, filePath);
   }
 
   async selectRegionInteractive(): Promise<Rect | null> {

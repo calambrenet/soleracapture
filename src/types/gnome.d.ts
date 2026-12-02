@@ -119,9 +119,22 @@ declare module 'resource:///org/gnome/shell/ui/main.js' {
   export const panel: any;
   export const wm: any;
   export const layoutManager: any;
+  export const messageTray: any;
   export function pushModal(actor: any, params?: any): any;
   export function popModal(grab: any): void;
   export function notify(title: string, body: string): void;
+}
+
+declare module 'resource:///org/gnome/shell/ui/messageTray.js' {
+  export class Source {
+    constructor(params: Record<string, any>);
+    addNotification(notification: any): void;
+  }
+  export class Notification {
+    constructor(params: Record<string, any>);
+    addAction(label: string, callback: () => void): void;
+    connect(signal: string, cb: (...args: any[]) => void): number;
+  }
 }
 
 declare module 'resource:///org/gnome/shell/ui/panelMenu.js' {

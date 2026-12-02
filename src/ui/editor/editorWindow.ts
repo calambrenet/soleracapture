@@ -14,6 +14,7 @@ import {
   copyTextureToClipboard,
   deleteFileQuietly,
   installUiCss,
+  notifySavedFile,
   spawnUi,
 } from '../helpers';
 import {
@@ -532,7 +533,9 @@ export function runEditorApp(opts: EditorOptions): number {
           )
         : opts.imagePath;
       exportAnnotatedPng(baseSurface, history.current, target, wmSurface);
-      notifyToast(`Guardado en ${GLib.path_get_basename(target)}`);
+      const base = GLib.path_get_basename(target);
+      notifyToast(`Guardado en ${base}`);
+      notifySavedFile('SoleraCapture', `Imagen editada guardada: ${base}`, target);
     };
 
     const doPin = () => {
