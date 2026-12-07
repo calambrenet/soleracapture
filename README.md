@@ -1,0 +1,86 @@
+# SoleraCapture
+
+[![GNOME Shell](https://img.shields.io/badge/GNOME%20Shell-51%2B-4A86CF?logo=gnome&logoColor=white)](https://gitlab.gnome.org/GNOME/gnome-shell)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![Solera Linux](https://img.shields.io/badge/Part%20of-Solera%20Linux-FF8C00)](https://soleralinux.org)
+
+Native screenshot, annotation, OCR, scrolling-capture and screen-recording
+suite for **Solera Linux** (GNOME Shell 51+, Wayland), inspired by
+[HyprCapture](https://github.com/gfhdhytghd/HyprCapture).
+
+Part of the **[Solera Linux](https://soleralinux.org)** project.
+
+---
+
+## Architecture
+
+Dual-process design, 0 MB idle overhead:
+
+1. **GNOME Shell extension** (`soleracapture@soleralinux.org`) — lives inside
+   `gnome-shell`: panel indicator, global keybindings (replaces and restores
+   GNOME's native `Print` shortcuts), instant frozen-state capture, occluded
+   window capture, interactive region/window selector with magnifier and
+   color picker, and a D-Bus service used by the CLIs.
+2. **On-demand GTK4/Libadwaita UI** (`soleracapture-ui`) — launched only when
+   needed (thumbnail, editor, pin, OCR, stitcher) and exits on close, freeing
+   all memory.
+3. **CLI tools** (`soleracapture-shot`, `soleracapture-ocr`,
+   `soleracapture-record`) for scripting and pipelines.
+
+## Features
+
+- Frozen-state capture (no flashing menus/animations in the shot)
+- Capture of occluded/hidden windows
+- Region selector with pixel-perfect adjustment, magnifier and color picker
+- Floating macOS-style thumbnails with drag & drop
+- Full annotation editor (shapes, arrows, text, blur/pixelate, watermarks)
+- Interactive floating Pins, always-on-top
+- Scrolling capture (stitching) for long pages
+- Screen/window/region recording via PipeWire + GStreamer (MP4/WebM/GIF/WebP)
+- Hybrid OCR: offline Tesseract or an external vision/OCR endpoint, with cache
+- HDR screenshot export (HEIC/AVIF with gain maps) and HDR→SDR tone-mapping
+
+## Requirements
+
+- GNOME Shell 51+, GJS 1.90+, Wayland
+- GTK4, Libadwaita, libsoup3, PipeWire, GStreamer (base/good/bad/ugly + libav)
+- Optional: `tesseract` (+ language data) for offline OCR, `libheif` for HDR
+  HEIC/AVIF export
+
+## Building from source
+
+```bash
+./scripts/build.sh            # typecheck (tsc) + bundle (esbuild) + schemas
+./scripts/build.sh --install  # also installs to ~/.local/share/gnome-shell/extensions
+                               # and the CLIs to ~/.local/bin
+gjs -m dist/tests/core.test.js
+```
+
+On Wayland, log out and back in once after installing for the first time so
+GNOME Shell discovers the extension, then:
+
+```bash
+gnome-extensions enable soleracapture@soleralinux.org
+```
+
+## Packaging in Solera
+
+The monorepo `solera/packages/soleracapture/PKGBUILD` downloads a tagged
+release of this repo and builds/installs it system-wide (same pattern as the
+other Solera-authored extensions).
+
+## Author
+
+- **José Luis Castro** ([@calambrenet](https://github.com/calambrenet))
+- Project: [https://soleralinux.org](https://soleralinux.org)
+
+## Contributing
+
+Issues and pull requests are welcome — this is an open part of the Solera
+Linux project. Please test your change (`./scripts/build.sh` and the self
+checks in `gjs -m dist/tests/core.test.js`) before opening a PR, and keep
+changes focused.
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).
