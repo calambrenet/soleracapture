@@ -8,6 +8,7 @@ import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {
   atomicWriteBytes,
   createShmTempPath,
+  MonitorInfo,
   Rect,
   rectsIntersect,
   resolveSavePath,
@@ -16,12 +17,20 @@ import {
   WindowInfo,
 } from '../shared/core';
 
+export interface FrozenCursor {
+  texture: any;
+  x: number;
+  y: number;
+  scale: number;
+}
+
 export interface FrozenStage {
   content: any;
   texture: any;
   scale: number;
   width: number;
   height: number;
+  cursor: FrozenCursor | null;
 }
 
 export interface CapturedWindowEntry extends WindowInfo {
@@ -39,20 +48,48 @@ export function captureFrozenStage(): Promise<FrozenStage> {
     const shooter = new Shell.Screenshot();
     shooter.screenshot_stage_to_content((_src: any, res: any) => {
       try {
-        const [content, scale] = shooter.screenshot_stage_to_content_finish(res);
+        const raw = shooter.screenshot_stage_to_content_finish(res);
+        const [content, scale, cursorContent, cursorPoint, cursorScale] = raw;
         const texture = content.get_texture();
+        const cursorTexture = cursorContent?.get_texture?.() ?? null;
+        const cursor: FrozenCursor | null =
+          cursorTexture && cursorPoint
+            ? {
+                texture: cursorTexture,
+                x: cursorPoint.x,
+                y: cursorPoint.y,
+                scale: cursorScale || 1,
+              }
+            : null;
         resolve({
           content,
           texture,
           scale: scale || 1,
           width: global.stage.width,
           height: global.stage.height,
+          cursor,
         });
       } catch (err) {
         reject(err);
       }
     });
   });
+}
+
+export function listCaptureMonitors(): MonitorInfo[] {
+  const monitors: any[] = Main.layoutManager.monitors ?? [];
+  const primaryIdx: number = Main.layoutManager.primaryIndex ?? 0;
+  return monitors.map((m: any, idx: number) => ({
+    index: typeof m.index === 'number' ? m.index : idx,
+    name: `Monitor ${idx + 1}`,
+    rect: {
+      x: m.x,
+      y: m.y,
+      width: m.width,
+      height: m.height,
+    },
+    isPrimary: idx === primaryIdx || m.index === primaryIdx,
+  }));
 }
 
 export function listCaptureWindows(): CapturedWindowEntry[] {
@@ -108,13 +145,20 @@ export function compositeTextureToPng(
   width: number,
   height: number,
   scale: number,
+  cursor: FrozenCursor | null = null,
 ): Promise<any> {
   return new Promise((resolve, reject) => {
     const stream = Gio.MemoryOutputStream.new_resizable();
-    const px = Math.max(0, Math.round(x * scale));
-    const py = Math.max(0, Math.round(y * scale));
-    const pw = Math.max(1, Math.round(width * scale));
-    const ph = Math.max(1, Math.round(height * scale));
+    const texW = texture.get_width?.() ?? Number.MAX_SAFE_INTEGER;
+    const texH = texture.get_height?.() ?? Number.MAX_SAFE_INTEGER;
+    const px = Math.max(0, Math.min(texW - 1, Math.round(x * scale)));
+    const py = Math.max(0, Math.min(texH - 1, Math.round(y * scale)));
+    const pw = Math.max(1, Math.min(texW - px, Math.round(width * scale)));
+    const ph = Math.max(1, Math.min(texH - py, Math.round(height * scale)));
+    const cursorTexture = cursor?.texture ?? null;
+    const cursorX = cursorTexture && cursor ? Math.round(cursor.x * scale) : 0;
+    const cursorY = cursorTexture && cursor ? Math.round(cursor.y * scale) : 0;
+    const cursorScale = cursorTexture && cursor ? cursor.scale : 1;
 
     Shell.Screenshot.composite_to_stream(
       texture,
@@ -123,10 +167,10 @@ export function compositeTextureToPng(
       pw,
       ph,
       scale,
-      null,
-      0,
-      0,
-      1,
+      cursorTexture,
+      cursorX,
+      cursorY,
+      cursorScale,
       stream,
       (_src: any, res: any) => {
         try {

@@ -55,6 +55,13 @@ export interface Rect {
   height: number;
 }
 
+export interface MonitorInfo {
+  index: number;
+  name: string;
+  rect: Rect;
+  isPrimary: boolean;
+}
+
 export interface WindowInfo {
   id: number;
   title: string;
@@ -104,6 +111,34 @@ export function rectsIntersect(a: Rect, b: Rect): boolean {
     a.y < b.y + b.height &&
     a.y + a.height > b.y
   );
+}
+
+export function findMonitorAtPoint(monitors: readonly MonitorInfo[], x: number, y: number): number {
+  if (monitors.length === 0)
+    return -1;
+  const hit = monitors.findIndex(
+    m =>
+      x >= m.rect.x &&
+      x < m.rect.x + m.rect.width &&
+      y >= m.rect.y &&
+      y < m.rect.y + m.rect.height,
+  );
+  if (hit >= 0)
+    return hit;
+  const primary = monitors.findIndex(m => m.isPrimary);
+  return primary >= 0 ? primary : 0;
+}
+
+export function computeHudPosition(
+  targetRect: Rect,
+  hudWidth: number,
+  topMargin = 24,
+): { x: number; y: number } {
+  const effectiveW = Math.min(Math.max(0, targetRect.width - 40), Math.max(0, hudWidth));
+  return {
+    x: targetRect.x + Math.round((targetRect.width - effectiveW) / 2),
+    y: targetRect.y + topMargin,
+  };
 }
 
 export function rgbToHex(r: number, g: number, b: number): string {

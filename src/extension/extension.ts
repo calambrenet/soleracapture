@@ -12,6 +12,7 @@ import {
   deliverCapture,
   destroyNotificationSource,
   getEffectiveSaveDir,
+  listCaptureMonitors,
   listCaptureWindows,
   notifySavedInShell,
 } from './compositorCapture';
@@ -90,11 +91,15 @@ export default class SoleraCaptureExtension extends Extension implements Capture
     return listCaptureWindows().map(({ actor: _actor, ...info }) => info);
   }
 
-  async captureRegionInteractive(_includeCursor: boolean, tempFile: boolean): Promise<string> {
-    return this.runOverlay('region', tempFile);
+  async captureRegionInteractive(includeCursor: boolean, tempFile: boolean): Promise<string> {
+    return this.runOverlay('region', tempFile, includeCursor);
   }
 
   async captureScreenDirect(includeCursor: boolean, tempFile: boolean): Promise<string> {
+    const monitors = listCaptureMonitors();
+    if (monitors.length > 1)
+      return this.runOverlay('screen', tempFile, includeCursor);
+
     const pngBytes = await captureDirectScreen(includeCursor);
     return deliverCapture(pngBytes, this.settings, tempFile);
   }
@@ -126,7 +131,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
     if (this.activeOverlay || this.activeScroll)
       return null;
     const frozen = await captureFrozenStage();
-    const overlay = new SelectionOverlay('region', frozen, listCaptureWindows());
+    const overlay = new SelectionOverlay('region', frozen, listCaptureWindows(), listCaptureMonitors());
     this.activeOverlay = overlay;
     try {
       const res = await overlay.open();
@@ -167,7 +172,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       return;
 
     const frozen = await captureFrozenStage();
-    const overlay = new SelectionOverlay('region', frozen, listCaptureWindows());
+    const overlay = new SelectionOverlay('region', frozen, listCaptureWindows(), listCaptureMonitors());
     this.activeOverlay = overlay;
     let res: any;
     try {
@@ -220,13 +225,14 @@ export default class SoleraCaptureExtension extends Extension implements Capture
     return this.settings?.get_boolean('include-cursor') ?? false;
   }
 
-  private async runOverlay(mode: OverlayMode, tempFile: boolean): Promise<string> {
+  private async runOverlay(mode: OverlayMode, tempFile: boolean, includeCursor = false): Promise<string> {
     if (this.activeOverlay)
       return '';
 
     const frozen = await captureFrozenStage();
-    const windows = listCaptureWindows();
-    const overlay = new SelectionOverlay(mode, frozen, windows);
+    const windows = mode === 'screen' ? [] : listCaptureWindows();
+    const monitors = listCaptureMonitors();
+    const overlay = new SelectionOverlay(mode, frozen, windows, monitors);
     this.activeOverlay = overlay;
 
     try {
@@ -252,6 +258,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
         result.rect.width,
         result.rect.height,
         frozen.scale,
+        includeCursor ? frozen.cursor : null,
       );
       return deliverCapture(pngBytes, this.settings, tempFile);
     } finally {

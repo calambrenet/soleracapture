@@ -5,7 +5,9 @@ import {
   atomicWriteBytes,
   clampOpacity,
   clampZoom,
+  computeHudPosition,
   computeThumbnailPosition,
+  findMonitorAtPoint,
   formatFilename,
   mergeKeybindingBackup,
   normalizeRect,
@@ -255,5 +257,21 @@ if (hasHeifEncoder()) {
   for (const p of [hdrSrc, heicOut, avifOut])
     Gio.File.new_for_path(p).delete(null);
 }
+
+// 13. Multi-monitor hit-testing and per-monitor HUD centering
+const dualMonitors = [
+  { index: 0, name: 'Monitor 1', rect: { x: 0, y: 0, width: 1920, height: 1080 }, isPrimary: true },
+  { index: 1, name: 'Monitor 2', rect: { x: 1920, y: 0, width: 1920, height: 1080 }, isPrimary: false },
+];
+assertEq(findMonitorAtPoint(dualMonitors, 500, 300), 0, 'findMonitorAtPoint hits left monitor');
+assertEq(findMonitorAtPoint(dualMonitors, 2400, 600), 1, 'findMonitorAtPoint hits right monitor');
+assertEq(findMonitorAtPoint(dualMonitors, 1920, 0), 1, 'findMonitorAtPoint boundary belongs to right monitor');
+assertEq(findMonitorAtPoint(dualMonitors, -50, 100), 0, 'findMonitorAtPoint out-of-bounds falls back to primary');
+assertEq(findMonitorAtPoint([], 100, 100), -1, 'findMonitorAtPoint empty list returns -1');
+assertEq(
+  computeHudPosition(dualMonitors[1].rect, 520, 24),
+  { x: 2620, y: 24 },
+  'computeHudPosition centers HUD inside right monitor',
+);
 
 print('ALL SOLERACAPTURE SELF-CHECKS PASSED');

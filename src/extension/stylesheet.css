@@ -37,3 +37,42 @@
     background-color: rgba(245, 158, 11, 0.12);
     border-radius: 8px;
 }
+
+.soleracapture-monitor-badge {
+    background-color: rgba(18, 20, 24, 0.78);
+    color: rgba(243, 244, 246, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 16px;
+    padding: 16px 24px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+.soleracapture-monitor-badge-active {
+    background-color: rgba(18, 20, 24, 0.92);
+    color: #ffffff;
+    border: 2px solid #f59e0b;
+    border-radius: 16px;
+    padding: 16px 24px;
+    box-shadow: 0 10px 36px rgba(0, 0, 0, 0.58);
+}
+
+.soleracapture-monitor-badge-header {
+    spacing: 10px;
+}
+
+.soleracapture-monitor-badge-icon {
+    icon-size: 22px;
+    color: #f59e0b;
+}
+
+.soleracapture-monitor-badge-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #f8fafc;
+}
+
+.soleracapture-monitor-badge-subtitle {
+    font-size: 13px;
+    color: rgba(226, 232, 240, 0.85);
+    padding-top: 6px;
+}

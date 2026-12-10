@@ -2,20 +2,34 @@ import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { normalizeRect, Rect } from '../shared/core';
+import {
+  computeHudPosition,
+  findMonitorAtPoint,
+  MonitorInfo,
+  normalizeRect,
+  Rect,
+} from '../shared/core';
 import {
   CapturedWindowEntry,
   FrozenStage,
   pickColorAt,
 } from './compositorCapture';
 
-export type OverlayMode = 'region' | 'window' | 'color';
+export type OverlayMode = 'region' | 'window' | 'screen' | 'color';
 
 export type OverlayResult =
   | { kind: 'region'; rect: Rect }
   | { kind: 'window'; entry: CapturedWindowEntry }
+  | { kind: 'screen'; rect: Rect; monitorIndex: number | null }
   | { kind: 'color'; hex: string }
   | { kind: 'cancelled' };
+
+interface MonitorBadgeWidgets {
+  box: any;
+  icon: any;
+  title: any;
+  subtitle: any;
+}
 
 export class SelectionOverlay {
   private root: any = null;
@@ -24,12 +38,15 @@ export class SelectionOverlay {
   private loupe: any = null;
   private swatch: any = null;
   private loupeLabel: any = null;
+  private monitorBadges: MonitorBadgeWidgets[] = [];
   private grab: any = null;
 
   private mode: OverlayMode;
   private frozen: FrozenStage;
   private windows: CapturedWindowEntry[];
+  private monitors: MonitorInfo[];
   private selectedWindowIdx = 0;
+  private selectedMonitorIdx = 0;
 
   private dragging = false;
   private startX = 0;
@@ -42,10 +59,16 @@ export class SelectionOverlay {
   private resolved = false;
   private resolveFn: ((res: OverlayResult) => void) | null = null;
 
-  constructor(mode: OverlayMode, frozen: FrozenStage, windows: CapturedWindowEntry[]) {
+  constructor(
+    mode: OverlayMode,
+    frozen: FrozenStage,
+    windows: CapturedWindowEntry[],
+    monitors: MonitorInfo[] = [],
+  ) {
     this.mode = mode;
     this.frozen = frozen;
     this.windows = windows;
+    this.monitors = monitors;
   }
 
   open(): Promise<OverlayResult> {
@@ -62,7 +85,7 @@ export class SelectionOverlay {
         y: 0,
         width: this.frozen.width,
         height: this.frozen.height,
-        cursor_type: Clutter.CursorType.CROSSHAIR,
+        cursor_type: this.mode === 'screen' ? Clutter.CursorType.POINTER : Clutter.CursorType.CROSSHAIR,
       });
 
       // Frozen desktop background prevents UI/menus from shifting or appearing in capture
@@ -83,6 +106,41 @@ export class SelectionOverlay {
       });
       this.canvas.connect('repaint', (area: any) => this.drawOverlay(area));
       this.root.add_child(this.canvas);
+
+      this.monitorBadges = [];
+      if (this.mode === 'screen') {
+        for (const mon of this.monitors) {
+          const box = new St.BoxLayout({
+            style_class: 'soleracapture-monitor-badge',
+            orientation: Clutter.Orientation.VERTICAL,
+            reactive: false,
+          });
+          const header = new St.BoxLayout({
+            style_class: 'soleracapture-monitor-badge-header',
+            reactive: false,
+          });
+          const icon = new St.Icon({
+            icon_name: 'video-display-symbolic',
+            style_class: 'soleracapture-monitor-badge-icon',
+          });
+          const labelText = mon.isPrimary ? `${mon.name} · Principal` : mon.name;
+          const title = new St.Label({
+            style_class: 'soleracapture-monitor-badge-title',
+            text: labelText,
+            y_align: Clutter.ActorAlign.CENTER,
+          });
+          header.add_child(icon);
+          header.add_child(title);
+          const subtitle = new St.Label({
+            style_class: 'soleracapture-monitor-badge-subtitle',
+            text: `${mon.rect.width} × ${mon.rect.height}`,
+          });
+          box.add_child(header);
+          box.add_child(subtitle);
+          this.root.add_child(box);
+          this.monitorBadges.push({ box, icon, title, subtitle });
+        }
+      }
 
       this.hud = new St.Label({
         style_class: 'soleracapture-hud',
@@ -108,6 +166,8 @@ export class SelectionOverlay {
       Main.layoutManager.uiGroup.add_child(this.root);
       this.grab = Main.pushModal(this.root);
 
+      const initialMon = findMonitorAtPoint(this.monitors, px, py);
+      this.selectedMonitorIdx = initialMon >= 0 ? initialMon : 0;
       this.updateHoverWindow(px, py);
       if (this.mode === 'color')
         this.sampleColor(px, py);
@@ -132,8 +192,22 @@ export class SelectionOverlay {
       this.root.destroy();
       this.root = null;
     }
+    this.monitorBadges = [];
     this.resolveFn?.(result);
     this.resolveFn = null;
+  }
+
+  private captureMonitorByIndex(idx: number): void {
+    const mon = this.monitors[idx];
+    if (mon) {
+      this.finish({ kind: 'screen', rect: mon.rect, monitorIndex: mon.index });
+    } else {
+      this.finish({
+        kind: 'screen',
+        rect: { x: 0, y: 0, width: this.frozen.width, height: this.frozen.height },
+        monitorIndex: null,
+      });
+    }
   }
 
   private onButtonPress(event: any): number {
@@ -151,6 +225,12 @@ export class SelectionOverlay {
 
     if (this.mode === 'color') {
       this.finish({ kind: 'color', hex: this.lastHex });
+      return Clutter.EVENT_STOP;
+    }
+
+    if (this.mode === 'screen') {
+      const idx = findMonitorAtPoint(this.monitors, x, y);
+      this.captureMonitorByIndex(idx >= 0 ? idx : this.selectedMonitorIdx);
       return Clutter.EVENT_STOP;
     }
 
@@ -187,6 +267,10 @@ export class SelectionOverlay {
       );
     } else if (this.mode === 'window') {
       this.updateHoverWindow(x, y);
+    } else if (this.mode === 'screen') {
+      const idx = findMonitorAtPoint(this.monitors, x, y);
+      if (idx >= 0)
+        this.selectedMonitorIdx = idx;
     }
 
     if (this.mode === 'color')
@@ -225,6 +309,61 @@ export class SelectionOverlay {
     if (key === Clutter.KEY_Escape) {
       this.finish({ kind: 'cancelled' });
       return Clutter.EVENT_STOP;
+    }
+
+    if (this.mode === 'screen') {
+      if (key === Clutter.KEY_a || key === Clutter.KEY_A) {
+        this.finish({
+          kind: 'screen',
+          rect: { x: 0, y: 0, width: this.frozen.width, height: this.frozen.height },
+          monitorIndex: null,
+        });
+        return Clutter.EVENT_STOP;
+      }
+
+      if (key === Clutter.KEY_Return || key === Clutter.KEY_KP_Enter) {
+        this.captureMonitorByIndex(this.selectedMonitorIdx);
+        return Clutter.EVENT_STOP;
+      }
+
+      if (this.monitors.length > 0) {
+        if (key >= Clutter.KEY_1 && key <= Clutter.KEY_9) {
+          const numIdx = key - Clutter.KEY_1;
+          if (numIdx < this.monitors.length) {
+            this.captureMonitorByIndex(numIdx);
+            return Clutter.EVENT_STOP;
+          }
+        }
+        if (key >= Clutter.KEY_KP_1 && key <= Clutter.KEY_KP_9) {
+          const numIdx = key - Clutter.KEY_KP_1;
+          if (numIdx < this.monitors.length) {
+            this.captureMonitorByIndex(numIdx);
+            return Clutter.EVENT_STOP;
+          }
+        }
+
+        if (
+          key === Clutter.KEY_Tab ||
+          key === Clutter.KEY_Right ||
+          key === Clutter.KEY_Down
+        ) {
+          this.selectedMonitorIdx = (this.selectedMonitorIdx + 1) % this.monitors.length;
+          this.refreshUI();
+          return Clutter.EVENT_STOP;
+        }
+        if (
+          key === Clutter.KEY_ISO_Left_Tab ||
+          key === Clutter.KEY_Left ||
+          key === Clutter.KEY_Up
+        ) {
+          this.selectedMonitorIdx =
+            (this.selectedMonitorIdx - 1 + this.monitors.length) % this.monitors.length;
+          this.refreshUI();
+          return Clutter.EVENT_STOP;
+        }
+      }
+
+      return Clutter.EVENT_PROPAGATE;
     }
 
     if (key === Clutter.KEY_Tab || key === Clutter.KEY_ISO_Left_Tab) {
@@ -301,11 +440,57 @@ export class SelectionOverlay {
       .catch(() => {});
   }
 
+  private getActiveMonitorRect(): Rect {
+    if (this.monitors.length > 0) {
+      const idx =
+        this.mode === 'screen'
+          ? this.selectedMonitorIdx
+          : findMonitorAtPoint(this.monitors, this.curX, this.curY);
+      const mon = this.monitors[idx] ?? this.monitors[0];
+      if (mon)
+        return mon.rect;
+    }
+    return { x: 0, y: 0, width: this.frozen.width, height: this.frozen.height };
+  }
+
   private refreshUI(): void {
     if (!this.hud || !this.loupe)
       return;
 
-    if (this.mode === 'region') {
+    if (this.mode === 'screen') {
+      const mon = this.monitors[this.selectedMonitorIdx];
+      if (mon) {
+        const rangeHint = this.monitors.length > 1 ? ` · Tab/1-${Math.min(9, this.monitors.length)}: cambiar` : '';
+        this.hud.set_text(
+          `${mon.name} (${mon.rect.width}×${mon.rect.height}) · Clic/Enter: capturar${rangeHint} · A: todas · Esc: cancelar`,
+        );
+      } else {
+        this.hud.set_text('Clic/Enter: capturar pantalla · Esc: cancelar');
+      }
+      this.loupe.visible = false;
+
+      for (let i = 0; i < this.monitorBadges.length; i++) {
+        const badge = this.monitorBadges[i];
+        const m = this.monitors[i];
+        const isActive = i === this.selectedMonitorIdx;
+        badge.box.set_style_class_name(
+          isActive ? 'soleracapture-monitor-badge-active' : 'soleracapture-monitor-badge',
+        );
+        badge.icon.set_icon_name(isActive ? 'camera-photo-symbolic' : 'video-display-symbolic');
+        badge.subtitle.set_text(
+          isActive
+            ? `${m.rect.width} × ${m.rect.height}  ·  Clic para capturar`
+            : `${m.rect.width} × ${m.rect.height}`,
+        );
+        const [, , natW, natH] = badge.box.get_preferred_size();
+        const bw = natW || 260;
+        const bh = natH || 84;
+        badge.box.set_position(
+          m.rect.x + Math.round((m.rect.width - bw) / 2),
+          m.rect.y + Math.round((m.rect.height - bh) / 2),
+        );
+      }
+    } else if (this.mode === 'region') {
       const dims = this.selection ? `${this.selection.width} × ${this.selection.height}  ·  ` : '';
       this.hud.set_text(`${dims}Arrastra para capturar · Tab: ventanas · Esc: cancelar`);
       this.swatch.visible = false;
@@ -332,12 +517,17 @@ export class SelectionOverlay {
       this.loupe.visible = true;
     }
 
-    const hudW = Math.min(this.frozen.width - 40, this.hud.width || 480);
-    this.hud.set_position(Math.round((this.frozen.width - hudW) / 2), 24);
+    const activeMon = this.getActiveMonitorRect();
+    const [, , hudNatW] = this.hud.get_preferred_size();
+    const hudPos = computeHudPosition(activeMon, hudNatW || this.hud.width || 480, 24);
+    this.hud.set_position(hudPos.x, hudPos.y);
 
-    const lx = this.curX + 20 + 180 > this.frozen.width ? this.curX - 190 : this.curX + 20;
-    const ly = this.curY + 20 + 48 > this.frozen.height ? this.curY - 56 : this.curY + 20;
-    this.loupe.set_position(Math.max(8, Math.round(lx)), Math.max(8, Math.round(ly)));
+    const lx = this.curX + 20 + 180 > activeMon.x + activeMon.width ? this.curX - 190 : this.curX + 20;
+    const ly = this.curY + 20 + 48 > activeMon.y + activeMon.height ? this.curY - 56 : this.curY + 20;
+    this.loupe.set_position(
+      Math.max(activeMon.x + 8, Math.round(lx)),
+      Math.max(activeMon.y + 8, Math.round(ly)),
+    );
 
     this.canvas?.queue_repaint();
   }
@@ -351,12 +541,14 @@ export class SelectionOverlay {
       activeRect = this.selection;
     else if (this.mode === 'window' && this.windows[this.selectedWindowIdx])
       activeRect = this.windows[this.selectedWindowIdx].rect;
+    else if (this.mode === 'screen' && this.monitors[this.selectedMonitorIdx])
+      activeRect = this.monitors[this.selectedMonitorIdx].rect;
 
     if (this.mode !== 'color') {
-      cr.setSourceRGBA(0, 0, 0, 0.42);
+      cr.setSourceRGBA(0, 0, 0, this.mode === 'screen' ? 0.50 : 0.42);
       cr.rectangle(0, 0, w, h);
       if (activeRect) {
-        // Cut out the active selection/window using even-odd fill rule
+        // Cut out the active selection/window/monitor using even-odd fill rule
         cr.setFillRule(1); // CAIRO_FILL_RULE_EVEN_ODD
         cr.rectangle(activeRect.x, activeRect.y, activeRect.width, activeRect.height);
       }
@@ -364,9 +556,16 @@ export class SelectionOverlay {
     }
 
     if (activeRect) {
+      const lineW = this.mode === 'screen' ? 4 : 2;
+      const inset = lineW / 2;
       cr.setSourceRGBA(0.96, 0.62, 0.04, 0.95);
-      cr.setLineWidth(2);
-      cr.rectangle(activeRect.x + 1, activeRect.y + 1, Math.max(0, activeRect.width - 2), Math.max(0, activeRect.height - 2));
+      cr.setLineWidth(lineW);
+      cr.rectangle(
+        activeRect.x + inset,
+        activeRect.y + inset,
+        Math.max(0, activeRect.width - lineW),
+        Math.max(0, activeRect.height - lineW),
+      );
       cr.stroke();
     }
 
