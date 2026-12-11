@@ -52,6 +52,7 @@ export const DBUS_IFACE_XML = `
       <arg type="b" direction="in" name="paused"/>
       <arg type="u" direction="in" name="elapsedSec"/>
       <arg type="s" direction="in" name="format"/>
+      <arg type="b" direction="in" name="showClicks"/>
     </method>
     <signal name="RecordingControl">
       <arg type="s" name="action"/>
@@ -165,6 +166,22 @@ export function formatRecordClock(totalSec: number): string {
   const m = Math.floor(safe / 60);
   const s = safe % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export const BUTTON1_MASK = 1 << 8;
+export const BUTTON2_MASK = 1 << 9;
+export const BUTTON3_MASK = 1 << 10;
+
+export function detectNewlyPressedButtons(prevMask: number, nextMask: number): number[] {
+  const rising = ~prevMask & nextMask;
+  const pressed: number[] = [];
+  if (rising & BUTTON1_MASK)
+    pressed.push(1);
+  if (rising & BUTTON2_MASK)
+    pressed.push(2);
+  if (rising & BUTTON3_MASK)
+    pressed.push(3);
+  return pressed;
 }
 
 export function rgbToHex(r: number, g: number, b: number): string {

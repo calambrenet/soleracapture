@@ -99,3 +99,42 @@
     font-weight: 700;
     font-feature-settings: "tnum";
 }
+
+.soleracapture-click-ring-left {
+    border: 3px solid rgba(245, 158, 11, 0.96);
+    border-radius: 999px;
+    background-color: transparent;
+}
+
+.soleracapture-click-ring-right {
+    border: 3px solid rgba(56, 189, 248, 0.96);
+    border-radius: 999px;
+    background-color: transparent;
+}
+
+.soleracapture-click-ring-middle {
+    border: 3px solid rgba(167, 139, 250, 0.96);
+    border-radius: 999px;
+    background-color: transparent;
+}
+
+.soleracapture-click-ring-inner {
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    border-radius: 999px;
+    background-color: transparent;
+}
+
+.soleracapture-click-dot-left {
+    background-color: rgba(245, 158, 11, 0.55);
+    border-radius: 999px;
+}
+
+.soleracapture-click-dot-right {
+    background-color: rgba(56, 189, 248, 0.55);
+    border-radius: 999px;
+}
+
+.soleracapture-click-dot-middle {
+    background-color: rgba(167, 139, 250, 0.55);
+    border-radius: 999px;
+}

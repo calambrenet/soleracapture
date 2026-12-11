@@ -14,7 +14,10 @@ const USAGE = `Uso: soleracapture-record [opciones]
       --audio              Graba audio del escritorio
       --mic                Graba micrófono
       --mic-device <id>    Dispositivo de micrófono específico (Pulse/PipeWire)
-      --cursor             Incluye el cursor
+      --cursor             Incluye el cursor (activo por defecto)
+      --no-cursor          Oculta el cursor en la grabación
+      --show-clicks        Muestra animación de clics de ratón (activo por defecto)
+      --no-show-clicks     Desactiva la animación de clics de ratón
       --autostart          Empieza a grabar al instante sin barra de ajuste previa
   -o, --output <ruta>      Archivo de salida
   -h, --help               Muestra esta ayuda`;
@@ -61,6 +64,7 @@ function main(): void {
   let mic = false;
   let micDevice = '';
   let cursor = true;
+  let showClicks = true;
   let autostart = false;
   let output = '';
 
@@ -86,6 +90,8 @@ function main(): void {
       mic = true;
     } else if (a === '--cursor') cursor = true;
     else if (a === '--no-cursor') cursor = false;
+    else if (a === '--show-clicks') showClicks = true;
+    else if (a === '--no-show-clicks') showClicks = false;
     else if (a === '--autostart') autostart = true;
     else if (a === '-o' || a === '--output') output = ARGV[++i] || '';
     else throw new Error(`Opción desconocida: ${a}`);
@@ -116,6 +122,8 @@ function main(): void {
   if (mic) uiArgs.push('--mic');
   if (micDevice) uiArgs.push('--mic-device', micDevice);
   if (cursor) uiArgs.push('--cursor');
+  else uiArgs.push('--no-cursor');
+  uiArgs.push(showClicks ? '--show-clicks' : '--no-show-clicks');
   if (autostart) uiArgs.push('--autostart');
   if (output) uiArgs.push('--output', output);
 

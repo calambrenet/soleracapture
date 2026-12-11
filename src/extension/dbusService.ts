@@ -14,7 +14,14 @@ export interface CaptureServiceBackend {
   selectRegionInteractive(): Promise<Rect | null>;
   getStageSize(): [number, number];
   notifySaved(title: string, body: string, filePath: string): void;
-  setRecordingState(active: boolean, paused: boolean, elapsedSec: number, format: string, sender: string): void;
+  setRecordingState(
+    active: boolean,
+    paused: boolean,
+    elapsedSec: number,
+    format: string,
+    showClicks: boolean,
+    sender: string,
+  ): void;
   onRecorderSenderVanished(sender: string): void;
 }
 
@@ -66,7 +73,7 @@ export class CaptureDBusService {
         this.backend.notifySaved(title, body, filePath);
       },
       SetRecordingStateAsync: (
-        [active, paused, elapsedSec, format]: [boolean, boolean, number, string],
+        [active, paused, elapsedSec, format, showClicks]: [boolean, boolean, number, string, boolean],
         invocation: any,
       ) => {
         const sender = invocation.get_sender?.() || '';
@@ -74,7 +81,7 @@ export class CaptureDBusService {
           this.watchRecorderSender(sender);
         else if (!active)
           this.clearRecorderWatch();
-        this.backend.setRecordingState(active, paused, elapsedSec, format, sender);
+        this.backend.setRecordingState(active, paused, elapsedSec, format, showClicks, sender);
         invocation.return_value(null);
       },
     };

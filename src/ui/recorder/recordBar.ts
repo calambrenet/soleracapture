@@ -21,6 +21,7 @@ export interface RecordBarOptions {
   format: RecordFormat;
   fps: number;
   includeCursor: boolean;
+  showClicks: boolean;
   desktopAudio: boolean;
   micAudio: boolean;
   micDevice: string;
@@ -107,6 +108,7 @@ function pushRecordingState(
   paused: boolean,
   elapsedSec: number,
   format: string,
+  showClicks: boolean,
 ): boolean {
   try {
     Gio.DBus.session.call_sync(
@@ -114,7 +116,13 @@ function pushRecordingState(
       DBUS_PATH,
       DBUS_NAME,
       'SetRecordingState',
-      new GLib.Variant('(bbus)', [active, paused, Math.max(0, Math.floor(elapsedSec)), format]),
+      new GLib.Variant('(bbusb)', [
+        active,
+        paused,
+        Math.max(0, Math.floor(elapsedSec)),
+        format,
+        showClicks,
+      ]),
       null,
       Gio.DBusCallFlags.NONE,
       2000,
@@ -149,6 +157,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     let format: RecordFormat = opts.format;
     let fps = opts.fps;
     let includeCursor = opts.includeCursor;
+    let showClicks = opts.showClicks;
     let desktopAudio = opts.desktopAudio;
     let micAudio = opts.micAudio;
     let selectedMicDevice = opts.micDevice;
@@ -245,6 +254,21 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       micDrop.visible = mics.length > 1 && micAudio;
     });
 
+    const clicksToggleContent = new Gtk.Box({
+      orientation: Gtk.Orientation.HORIZONTAL,
+      spacing: 4,
+    });
+    clicksToggleContent.append(new Gtk.Image({ icon_name: 'input-mouse-symbolic' }));
+    clicksToggleContent.append(new Gtk.Label({ label: 'Clics' }));
+    const clicksToggle = new Gtk.ToggleButton({
+      child: clicksToggleContent,
+      tooltip_text: 'Mostrar animación de clics de ratón en la grabación',
+      active: showClicks,
+    });
+    clicksToggle.connect('toggled', () => {
+      showClicks = clicksToggle.active;
+    });
+
     const startBtn = new Gtk.Button({
       icon_name: 'media-record-symbolic',
       tooltip_text: 'Iniciar grabación',
@@ -276,6 +300,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     box.append(desktopToggle);
     box.append(micToggle);
     box.append(micDrop);
+    box.append(clicksToggle);
     box.append(startBtn);
     box.append(pauseBtn);
     box.append(stopBtn);
@@ -310,7 +335,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       unsubscribeControl();
       if (panelAttached) {
         panelAttached = false;
-        pushRecordingState(false, false, 0, '');
+        pushRecordingState(false, false, 0, '', false);
       }
     };
 
@@ -321,7 +346,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       pauseBtn.set_icon_name(paused ? 'media-playback-start-symbolic' : 'media-playback-pause-symbolic');
       statusLabel.set_label(`${paused ? '❚❚' : '●'} ${formatRecordClock(elapsedSec)} (${format.toUpperCase()})`);
       if (panelAttached)
-        pushRecordingState(true, paused, elapsedSec, format.toUpperCase());
+        pushRecordingState(true, paused, elapsedSec, format.toUpperCase(), showClicks);
     };
 
     const finishRecording = (discard: boolean) => {
@@ -373,14 +398,14 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
           paused = false;
           statusLabel.set_label(`● ${formatRecordClock(0)} (${format.toUpperCase()})`);
           if (panelAttached)
-            pushRecordingState(true, false, 0, format.toUpperCase());
+            pushRecordingState(true, false, 0, format.toUpperCase(), showClicks);
 
           tickId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
             if (!paused) {
               elapsedSec++;
               statusLabel.set_label(`● ${formatRecordClock(elapsedSec)} (${format.toUpperCase()})`);
               if (panelAttached)
-                pushRecordingState(true, false, elapsedSec, format.toUpperCase());
+                pushRecordingState(true, false, elapsedSec, format.toUpperCase(), showClicks);
               if (opts.durationSec > 0 && elapsedSec >= opts.durationSec) {
                 finishRecording(false);
                 return GLib.SOURCE_REMOVE;
@@ -396,6 +421,12 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
           statusLabel.set_label(`Error: ${err instanceof Error ? err.message : String(err)}`);
           pauseBtn.visible = false;
           stopBtn.visible = false;
+          monitorDrop.visible = opts.target.kind === 'screen' && monitors.length > 1;
+          fmtDrop.visible = true;
+          desktopToggle.visible = true;
+          micToggle.visible = true;
+          micDrop.visible = mics.length > 1 && micAudio;
+          clicksToggle.visible = true;
           startBtn.visible = true;
           win.set_visible(true);
           win.present();
@@ -433,12 +464,13 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       desktopToggle.visible = false;
       micToggle.visible = false;
       micDrop.visible = false;
+      clicksToggle.visible = false;
       startBtn.visible = false;
       pauseBtn.visible = true;
       stopBtn.visible = true;
       statusLabel.set_label('Iniciando…');
 
-      panelAttached = pushRecordingState(true, false, 0, format.toUpperCase());
+      panelAttached = pushRecordingState(true, false, 0, format.toUpperCase(), showClicks);
       if (panelAttached) {
         controlSubId = Gio.DBus.session.signal_subscribe(
           DBUS_NAME,

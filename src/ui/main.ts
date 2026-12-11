@@ -36,7 +36,8 @@ function main(): number {
   let recMic = false;
   let recMicDevice = '';
   let recHdrTonemap = false;
-  let recCursor = false;
+  let recCursor = true;
+  let recShowClicks = true;
   let recAutostart = false;
 
   for (let i = 0; i < ARGV.length; i++) {
@@ -79,6 +80,12 @@ function main(): number {
       recHdrTonemap = true;
     } else if (arg === '--cursor') {
       recCursor = true;
+    } else if (arg === '--no-cursor') {
+      recCursor = false;
+    } else if (arg === '--show-clicks') {
+      recShowClicks = true;
+    } else if (arg === '--no-show-clicks') {
+      recShowClicks = false;
     } else if (arg === '--autostart') {
       recAutostart = true;
     } else if (arg === '--output') {
@@ -113,6 +120,7 @@ function main(): number {
       format: recFormat,
       fps: recFps,
       includeCursor: recCursor,
+      showClicks: recShowClicks,
       desktopAudio: recAudio,
       micAudio: recMic,
       micDevice: recMicDevice,

@@ -3,10 +3,14 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {
   atomicWriteBytes,
+  BUTTON1_MASK,
+  BUTTON2_MASK,
+  BUTTON3_MASK,
   clampOpacity,
   clampZoom,
   computeHudPosition,
   computeThumbnailPosition,
+  detectNewlyPressedButtons,
   findMonitorAtPoint,
   findPrimaryMonitorIndex,
   formatFilename,
@@ -285,5 +289,25 @@ assertEq(
 );
 assertEq(formatRecordClock(0), '00:00', 'formatRecordClock zero');
 assertEq(formatRecordClock(75), '01:15', 'formatRecordClock minutes and seconds');
+assertEq(
+  detectNewlyPressedButtons(0, BUTTON1_MASK),
+  [1],
+  'detectNewlyPressedButtons detects left click rising edge',
+);
+assertEq(
+  detectNewlyPressedButtons(BUTTON1_MASK, BUTTON1_MASK),
+  [],
+  'detectNewlyPressedButtons ignores held button',
+);
+assertEq(
+  detectNewlyPressedButtons(BUTTON1_MASK, BUTTON1_MASK | BUTTON3_MASK),
+  [3],
+  'detectNewlyPressedButtons detects right click while left held',
+);
+assertEq(
+  detectNewlyPressedButtons(BUTTON1_MASK | BUTTON2_MASK, 0),
+  [],
+  'detectNewlyPressedButtons ignores button release',
+);
 
 print('ALL SOLERACAPTURE SELF-CHECKS PASSED');

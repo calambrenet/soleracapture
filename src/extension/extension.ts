@@ -16,6 +16,7 @@ import {
   listCaptureWindows,
   notifySavedInShell,
 } from './compositorCapture';
+import { ClickHighlighter } from './clickHighlighter';
 import { CaptureDBusService, CaptureServiceBackend } from './dbusService';
 import { KeybindingManager } from './keybindings';
 import { PanelIndicator } from './panelIndicator';
@@ -29,6 +30,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   private indicator: PanelIndicator | null = null;
   private dbus: CaptureDBusService | null = null;
   private pinTracker: PinWindowTracker | null = null;
+  private clickHighlighter: ClickHighlighter | null = null;
   private activeOverlay: SelectionOverlay | null = null;
   private activeScroll: ScrollCaptureSession | null = null;
   private recordingActive = false;
@@ -73,9 +75,13 @@ export default class SoleraCaptureExtension extends Extension implements Capture
 
     this.pinTracker = new PinWindowTracker();
     this.pinTracker.enable();
+
+    this.clickHighlighter = new ClickHighlighter();
   }
 
   disable(): void {
+    this.clickHighlighter?.destroy();
+    this.clickHighlighter = null;
     this.activeOverlay?.close();
     this.activeOverlay = null;
     this.activeScroll?.cancel();
@@ -143,11 +149,13 @@ export default class SoleraCaptureExtension extends Extension implements Capture
     paused: boolean,
     elapsedSec: number,
     format: string,
+    showClicks: boolean,
     sender: string,
   ): void {
     this.recordingActive = active;
     this.recordingSender = active ? sender : '';
     this.indicator?.setRecordingState(active, paused, elapsedSec, format);
+    this.clickHighlighter?.setEnabled(active && !paused && showClicks);
   }
 
   onRecorderSenderVanished(sender: string): void {
@@ -155,6 +163,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       this.recordingActive = false;
       this.recordingSender = '';
       this.indicator?.setRecordingState(false, false, 0, '');
+      this.clickHighlighter?.setEnabled(false);
     }
   }
 
@@ -190,8 +199,9 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       args.push('--mic');
     if (this.settings.get_boolean('record-hdr-tonemap'))
       args.push('--hdr-tonemap');
-    if (this.defaultCursor())
-      args.push('--cursor');
+    // Always include mouse cursor in screen recordings (macOS behavior)
+    args.push('--cursor');
+    args.push(this.settings.get_boolean('record-show-clicks') ? '--show-clicks' : '--no-show-clicks');
     this.spawnUiHelper(args);
   }
 
