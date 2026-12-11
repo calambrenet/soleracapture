@@ -90,8 +90,8 @@ export function buildGstPipeline(
   const colorCaps = opts.hdrTonemap ? ',colorimetry=bt709' : '';
   // User-supplied file paths and mic device names are set via GObject properties, never interpolated into parse_launch
   const parts: string[] = [
-    `pipewiresrc path=${safeNodeId} do-timestamp=true keepalive-time=1000 resend-last=true`,
-    '! videorate ! videoconvert',
+    `pipewiresrc path=${safeNodeId} name=videosrc do-timestamp=true keepalive-time=1000 resend-last=true`,
+    '! videorate name=vrate ! videoconvert',
     `! video/x-raw,format=I420${colorCaps},framerate=${fps}/1 ! queue max-size-buffers=0 max-size-time=0 max-size-bytes=0`,
     `! ${vEnc} ! mux.`,
     `${mux} ! filesink name=sink`,
@@ -332,13 +332,46 @@ export class ScreenRecorder {
             this.paused = false;
             this.pipeline.set_state(Gst.State.PLAYING);
           }
-          this.pipeline.send_event(Gst.Event.new_eos());
+
+          if (this.externallyClosed) {
+            // When Mutter kills the ScreenCast session externally, pipewiresrc errors out with
+            // EPIPE and stops forwarding EOS downstream, leaving mp4mux faststart at 0 bytes.
+            // Detach the dead video source and inject EOS directly into videorate + live audio sources.
+            const vsrc = this.pipeline.get_by_name('videosrc');
+            if (vsrc) {
+              vsrc.set_locked_state(true);
+              vsrc.set_state(Gst.State.NULL);
+            }
+            const vrateSink = this.pipeline.get_by_name('vrate')?.get_static_pad('sink');
+            if (vrateSink)
+              vrateSink.send_event(Gst.Event.new_eos());
+            else
+              this.pipeline.send_event(Gst.Event.new_eos());
+            this.pipeline.get_by_name('desktopsrc')?.send_event(Gst.Event.new_eos());
+            this.pipeline.get_by_name('micsrc')?.send_event(Gst.Event.new_eos());
+          } else {
+            this.pipeline.send_event(Gst.Event.new_eos());
+          }
+
           const bus = this.pipeline.get_bus();
-          // Wait briefly for muxer to flush MP4/MKV header cleanly
-          const msg = bus?.timed_pop_filtered(4 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR);
-          if (msg && msg.type === Gst.MessageType.ERROR && !this.externallyClosed) {
-            const [err] = msg.parse_error();
-            gstError = err?.message || 'Error en pipeline GStreamer';
+          // Wait for muxer to finish EOS and flush MP4 faststart / MKV headers cleanly
+          const deadlineUs = GLib.get_monotonic_time() + 6_000_000;
+          while (bus && GLib.get_monotonic_time() < deadlineUs) {
+            const remNs = Math.max(1, (deadlineUs - GLib.get_monotonic_time()) * 1000);
+            const msg = bus.timed_pop_filtered(remNs, Gst.MessageType.EOS | Gst.MessageType.ERROR);
+            if (!msg)
+              break;
+            if (msg.type === Gst.MessageType.EOS)
+              break;
+            if (msg.type === Gst.MessageType.ERROR) {
+              const srcName = msg.src?.get_name?.() || '';
+              // Ignore expected PipeWire disconnect errors while flushing EOS on external stop
+              if (this.externallyClosed && srcName !== 'mux' && srcName !== 'sink')
+                continue;
+              const [err] = msg.parse_error();
+              gstError = err?.message || 'Error en pipeline GStreamer';
+              break;
+            }
           }
         }
         this.pipeline.set_state(Gst.State.NULL);

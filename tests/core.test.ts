@@ -208,6 +208,7 @@ const mp4Pipe = buildGstPipeline(
   el => el === 'x264enc' || el === 'avenc_aac',
 );
 assertEq(mp4Pipe.includes('pipewiresrc path=77'), true, 'mp4 pipeline uses PipeWire node');
+assertEq(mp4Pipe.includes('name=videosrc') && mp4Pipe.includes('videorate name=vrate'), true, 'mp4 pipeline names videosrc and vrate for external-stop EOS flush');
 assertEq(mp4Pipe.includes('audiomixer name=amix'), true, 'mp4 pipeline mixes desktop + mic audio');
 assertEq(mp4Pipe.includes('pulsesrc name=micsrc'), true, 'mp4 pipeline uses named mic element');
 assertEq(mp4Pipe.includes('filesink name=sink'), true, 'mp4 pipeline uses named filesink');
