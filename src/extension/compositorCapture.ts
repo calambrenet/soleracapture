@@ -17,6 +17,7 @@ import {
   rgbToHex,
   WindowInfo,
 } from '../shared/core';
+import { _, fmt } from '../shared/i18n';
 
 export interface FrozenCursor {
   texture: any;
@@ -82,7 +83,7 @@ export function listCaptureMonitors(): MonitorInfo[] {
   const primaryIdx: number = Main.layoutManager.primaryIndex ?? 0;
   return monitors.map((m: any, idx: number) => ({
     index: typeof m.index === 'number' ? m.index : idx,
-    name: `Monitor ${idx + 1}`,
+    name: fmt(_('Monitor {number}'), { number: idx + 1 }),
     rect: {
       x: m.x,
       y: m.y,
@@ -93,9 +94,13 @@ export function listCaptureMonitors(): MonitorInfo[] {
   }));
 }
 
-export function listCaptureWindows(): CapturedWindowEntry[] {
+/**
+ * Lists capturable windows, topmost first. The interactive selector only wants what
+ * is on screen; the CLI (--list-windows, --window <id>) covers every workspace.
+ */
+export function listCaptureWindows(activeWorkspaceOnly: boolean): CapturedWindowEntry[] {
   const actors: any[] = global.get_window_actors();
-  const activeWorkspace = global.workspace_manager.get_active_workspace?.() ?? null;
+  const activeWorkspace = global.workspace_manager.get_active_workspace();
   const activeWs = global.workspace_manager.get_active_workspace_index();
   const result: CapturedWindowEntry[] = [];
   const aboveRects: Array<{ rect: Rect; ws: number }> = [];
@@ -108,7 +113,8 @@ export function listCaptureWindows(): CapturedWindowEntry[] {
       continue;
     if (!VALID_WINDOW_TYPES.has(metaWin.get_window_type()))
       continue;
-    if (activeWorkspace && metaWin.located_on_workspace && !metaWin.located_on_workspace(activeWorkspace))
+    const isOnActiveWorkspace: boolean = metaWin.located_on_workspace(activeWorkspace);
+    if (activeWorkspaceOnly && !isOnActiveWorkspace)
       continue;
 
     const frame = metaWin.get_frame_rect();
@@ -130,10 +136,11 @@ export function listCaptureWindows(): CapturedWindowEntry[] {
 
     result.push({
       id: metaWin.get_id(),
-      title: metaWin.get_title() || metaWin.get_wm_class() || `Ventana ${metaWin.get_id()}`,
+      title: metaWin.get_title() || metaWin.get_wm_class() || fmt(_('Window {id}'), { id: metaWin.get_id() }),
       wmClass: metaWin.get_wm_class() || '',
       rect,
       workspaceIndex: ws,
+      isOnActiveWorkspace,
       isOccluded,
       actor,
     });
@@ -194,7 +201,7 @@ export function captureWindowActor(actor: any): Promise<any> {
   const content = actor.paint_to_content(null);
   const texture = content?.get_texture?.();
   if (!texture)
-    return Promise.reject(new Error('No se pudo obtener la textura de la ventana'));
+    return Promise.reject(new Error(_('Could not get the window contents')));
 
   return compositeTextureToPng(
     texture,
@@ -232,7 +239,7 @@ export function pickColorAt(x: number, y: number): Promise<{ r: number; g: numbe
     (m: any) => rx >= m.x && rx < m.x + m.width && ry >= m.y && ry < m.y + m.height,
   );
   if (!inMonitor || pickColorInFlight)
-    return Promise.reject(new Error('Coordenada fuera de monitor o lectura en curso'));
+    return Promise.reject(new Error('Coordinates outside of any monitor, or a read is already in progress'));
 
   pickColorInFlight = true;
   return new Promise((resolve, reject) => {
@@ -269,6 +276,12 @@ export async function pickColorExactAt(
   return pickColorAt(x, y);
 }
 
+export function errorMessage(err: unknown): string {
+  return err instanceof Error || typeof (err as any)?.message === 'string'
+    ? String((err as any).message)
+    : String(err);
+}
+
 export function copyTextToClipboard(text: string): void {
   St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
 }
@@ -302,7 +315,7 @@ export function notifySavedInShell(title: string, body: string, filePath: string
     try {
       Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(filePath).get_uri(), null);
     } catch (err) {
-      logError(err, 'SoleraCapture: no se pudo abrir el archivo');
+      logError(err, 'SoleraCapture: could not open the file');
     }
   };
 
@@ -326,12 +339,12 @@ export function notifySavedInShell(title: string, body: string, filePath: string
       isTransient: false,
     });
     if (filePath) {
-      notification.addAction('Abrir', openTarget);
+      notification.addAction(_('Open'), openTarget);
       notification.connect('activated', openTarget);
     }
     sharedNotifSource.addNotification(notification);
   } catch (err) {
-    logError(err, 'SoleraCapture: fallback de notificación');
+    logError(err, 'SoleraCapture: falling back to a plain notification');
     Main.notify(title, body);
   }
 }
@@ -350,12 +363,18 @@ export async function deliverCapture(pngBytes: any, settings: any, tempFile: boo
   let savedPath = '';
   if (shouldSave) {
     const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir();
-    savedPath = resolveSavePath(
-      settings.get_string('save-dir'),
-      settings.get_string('filename-template'),
-      pictures,
-    );
-    await atomicWriteBytesAsync(savedPath, pngBytes);
+    try {
+      const target = resolveSavePath(
+        settings.get_string('save-dir'),
+        settings.get_string('filename-template'),
+        pictures,
+      );
+      savedPath = await atomicWriteBytesAsync(target, pngBytes);
+    } catch (err) {
+      // Keep going: the capture can still reach the clipboard and the thumbnail
+      logError(err, 'SoleraCapture: could not save the capture');
+      Main.notify('SoleraCapture', fmt(_('Could not save the capture: {error}'), { error: errorMessage(err) }));
+    }
   }
 
   // Always notify with an "Abrir" action button whenever a file is saved
@@ -363,11 +382,11 @@ export async function deliverCapture(pngBytes: any, settings: any, tempFile: boo
     const base = GLib.path_get_basename(savedPath);
     notifySavedInShell(
       'SoleraCapture',
-      copied ? `Guardada (${base}) y copiada al portapapeles` : `Captura guardada: ${base}`,
+      fmt(copied ? _('Saved ({file}) and copied to the clipboard') : _('Capture saved: {file}'), { file: base }),
       savedPath,
     );
   } else if (copied && !showThumb) {
-    Main.notify('SoleraCapture', 'Captura copiada al portapapeles');
+    Main.notify('SoleraCapture', _('Capture copied to the clipboard'));
   }
 
   const uiBin = showThumb ? resolveUiBinary() : null;
@@ -385,7 +404,7 @@ export async function deliverCapture(pngBytes: any, settings: any, tempFile: boo
     try {
       Gio.Subprocess.new(args, Gio.SubprocessFlags.NONE);
     } catch (err) {
-      logError(err, 'SoleraCapture: no se pudo lanzar soleracapture-ui');
+      logError(err, 'SoleraCapture: could not launch soleracapture-ui');
     }
   }
 

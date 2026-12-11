@@ -9,6 +9,7 @@ import {
   normalizeRect,
   Rect,
 } from '../shared/core';
+import { _, fmt } from '../shared/i18n';
 import {
   CapturedWindowEntry,
   FrozenStage,
@@ -147,7 +148,7 @@ export class SelectionOverlay {
             icon_name: 'video-display-symbolic',
             style_class: 'soleracapture-monitor-badge-icon',
           });
-          const labelText = mon.isPrimary ? `${mon.name} · Principal` : mon.name;
+          const labelText = mon.isPrimary ? `${mon.name} · ${_('Primary')}` : mon.name;
           const title = new St.Label({
             style_class: 'soleracapture-monitor-badge-title',
             text: labelText,
@@ -191,7 +192,7 @@ export class SelectionOverlay {
       try {
         this.grab = Main.pushModal(this.root);
       } catch (err) {
-        logError(err, 'SoleraCapture: pushModal falló');
+        logError(err, 'SoleraCapture: pushModal failed');
         this.finish({ kind: 'cancelled' });
         return;
       }
@@ -567,12 +568,15 @@ export class SelectionOverlay {
       const mon = this.monitors[this.selectedMonitorIdx];
       activeRect = mon?.rect ?? null;
       if (mon) {
-        const rangeHint = this.monitors.length > 1 ? ` · Tab/1-${Math.min(9, this.monitors.length)}: cambiar` : '';
+        const rangeHint = this.monitors.length > 1 ? fmt(_(' · Tab/1-{last}: switch'), { last: Math.min(9, this.monitors.length) }) : '';
         this.hud.set_text(
-          `${mon.name} (${mon.rect.width}×${mon.rect.height}) · Clic/Enter: capturar${rangeHint} · A: todas · Esc: cancelar`,
+          fmt(_('{monitor} · Click/Enter: capture{switchHint} · A: all · Esc: cancel'), {
+            monitor: `${mon.name} (${mon.rect.width}×${mon.rect.height})`,
+            switchHint: rangeHint,
+          }),
         );
       } else {
-        this.hud.set_text('Clic/Enter: capturar pantalla · Esc: cancelar');
+        this.hud.set_text(_('Click/Enter: capture screen · Esc: cancel'));
       }
       this.loupe.visible = false;
 
@@ -586,7 +590,7 @@ export class SelectionOverlay {
         badge.icon.set_icon_name(isActive ? 'camera-photo-symbolic' : 'video-display-symbolic');
         badge.subtitle.set_text(
           isActive
-            ? `${m.rect.width} × ${m.rect.height}  ·  Clic para capturar`
+            ? `${m.rect.width} × ${m.rect.height}  ·  ${_('Click to capture')}`
             : `${m.rect.width} × ${m.rect.height}`,
         );
         const [, , natW, natH] = badge.box.get_preferred_size();
@@ -601,7 +605,7 @@ export class SelectionOverlay {
       if (this.selection && this.selection.width > 0 && this.selection.height > 0)
         activeRect = this.selection;
       const dims = this.selection ? `${this.selection.width} × ${this.selection.height}  ·  ` : '';
-      this.hud.set_text(`${dims}Arrastra para capturar · Tab: ventanas · Esc: cancelar`);
+      this.hud.set_text(dims + _('Drag to capture · Tab: windows · Esc: cancel'));
       this.swatch.visible = false;
       this.loupeLabel.set_text(
         this.selection
@@ -613,16 +617,20 @@ export class SelectionOverlay {
       const win = this.windows[this.selectedWindowIdx];
       activeRect = win?.rect ?? null;
       if (win) {
-        const tag = win.isOccluded ? ' [Ocluida]' : '';
+        const tag = win.isOccluded ? ` [${_('Covered')}]` : '';
         this.hud.set_text(
-          `Ventana (${this.selectedWindowIdx + 1}/${this.windows.length}): ${win.title}${tag}  ·  Tab: cambiar · Clic/Enter: capturar`,
+          fmt(_('Window ({current}/{total}): {title} · Tab: switch · Click/Enter: capture'), {
+            current: this.selectedWindowIdx + 1,
+            total: this.windows.length,
+            title: win.title + tag,
+          }),
         );
       } else {
-        this.hud.set_text('No hay ventanas disponibles · Esc: cancelar');
+        this.hud.set_text(_('No windows available · Esc: cancel'));
       }
       this.loupe.visible = false;
     } else {
-      this.hud.set_text(`Selector de color: ${this.lastHex}  ·  Clic/Enter: copiar · Esc: cancelar`);
+      this.hud.set_text(fmt(_('Color picker: {hex} · Click/Enter: copy · Esc: cancel'), { hex: this.lastHex }));
       this.swatch.visible = true;
       this.loupe.visible = true;
     }

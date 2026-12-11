@@ -2,6 +2,7 @@ import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GLibUnix from 'gi://GLibUnix?version=2.0';
 import Gtk from 'gi://Gtk?version=4.0';
 import {
   DBUS_NAME,
@@ -12,9 +13,12 @@ import {
   MonitorInfo,
   PIN_WINDOW_PREFIX,
   Rect,
+  selectRecordableWindows,
   WindowInfo,
 } from '../../shared/core';
 import { installUiCss, notifySavedFile, sendDesktopNotification } from '../helpers';
+import { _, fmt } from '../../shared/i18n';
+import { recoverInterruptedRecordings } from './finalize';
 import { listMicrophones, MicDevice, RecordFormat, RecordOptions, ScreenRecorder } from './engine';
 
 export interface RecordBarOptions {
@@ -73,7 +77,7 @@ function getShellWindows(): WindowInfo[] {
     );
     const json = res.deepUnpack()[0] as string;
     const parsed = JSON.parse(json) as WindowInfo[];
-    return Array.isArray(parsed) ? parsed : [];
+    return selectRecordableWindows(Array.isArray(parsed) ? parsed : []);
   } catch {
     return [];
   }
@@ -109,7 +113,7 @@ function getMonitorChoices(): { choices: MonitorChoice[]; defaultIndex: number }
   if (shellMonitors) {
     const choices: MonitorChoice[] = shellMonitors.map(m => ({
       label: m.isPrimary
-        ? `${m.name} · Principal (${m.rect.width}×${m.rect.height})`
+        ? `${m.name} · ${_('Primary')} (${m.rect.width}×${m.rect.height})`
         : `${m.name} (${m.rect.width}×${m.rect.height})`,
       rect: m.rect,
       isPrimary: m.isPrimary,
@@ -124,7 +128,7 @@ function getMonitorChoices(): { choices: MonitorChoice[]; defaultIndex: number }
   const list = display?.get_monitors?.();
   if (!list) {
     return {
-      choices: [{ label: 'Pantalla principal', rect: { x: 0, y: 0, width: 1920, height: 1080 }, isPrimary: true }],
+      choices: [{ label: _('Primary display'), rect: { x: 0, y: 0, width: 1920, height: 1080 }, isPrimary: true }],
       defaultIndex: 0,
     };
   }
@@ -134,9 +138,9 @@ function getMonitorChoices(): { choices: MonitorChoice[]; defaultIndex: number }
   for (let i = 0; i < count; i++) {
     const mon = list.get_item(i);
     const g = mon.get_geometry();
-    const name = mon.get_connector?.() || mon.get_model?.() || `Pantalla ${i + 1}`;
+    const name = mon.get_connector?.() || mon.get_model?.() || `${i + 1}`;
     out.push({
-      label: `Pantalla ${i + 1} · ${name} (${g.width}×${g.height})`,
+      label: `${fmt(_('Monitor {number}'), { number: i + 1 })} · ${name} (${g.width}×${g.height})`,
       rect: { x: g.x, y: g.y, width: g.width, height: g.height },
       isPrimary: i === 0,
     });
@@ -144,7 +148,7 @@ function getMonitorChoices(): { choices: MonitorChoice[]; defaultIndex: number }
   return out.length > 0
     ? { choices: out, defaultIndex: 0 }
     : {
-        choices: [{ label: 'Pantalla principal', rect: { x: 0, y: 0, width: 1920, height: 1080 }, isPrimary: true }],
+        choices: [{ label: _('Primary display'), rect: { x: 0, y: 0, width: 1920, height: 1080 }, isPrimary: true }],
         defaultIndex: 0,
       };
 }
@@ -180,17 +184,46 @@ function pushRecordingState(
   }
 }
 
+const SIGHUP = 1;
+const SIGINT = 2;
+const SIGTERM = 15;
+
 const FORMATS: RecordFormat[] = ['mp4', 'webm', 'mkv', 'gif', 'webp', 'apng'];
 type UiTargetMode = 'screen' | 'region' | 'window';
 const TARGET_MODES: UiTargetMode[] = ['screen', 'region', 'window'];
 
-function defaultRecordPath(format: RecordFormat): string {
+function getRecordingsDir(): string {
   const videos =
     GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_VIDEOS) ||
     GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) ||
     GLib.get_home_dir();
+  return GLib.build_filenamev([videos, 'Screencasts']);
+}
+
+function defaultRecordPath(format: RecordFormat): string {
   const base = formatFilename(`SoleraRecord_%Y-%m-%d_%H-%M-%S.png`).replace(/\.png$/, `.${format}`);
-  return GLib.build_filenamev([videos, 'Screencasts', base]);
+  return GLib.build_filenamev([getRecordingsDir(), base]);
+}
+
+async function recoverAndNotify(outputPath: string): Promise<void> {
+  const dirs = new Set([getRecordingsDir()]);
+  if (outputPath)
+    dirs.add(GLib.path_get_dirname(outputPath));
+  const recovered = [];
+  for (const dir of dirs)
+    recovered.push(...(await recoverInterruptedRecordings(dir)));
+
+  for (const { path, remuxed } of recovered) {
+    const template = remuxed
+      ? _('Interrupted recording recovered: {file}')
+      : _('Interrupted recording kept as MKV: {file}');
+    notifySavedFile(
+      'SoleraCapture',
+      fmt(template, { file: GLib.path_get_basename(path) }),
+      path,
+      'camera-video-symbolic',
+    );
+  }
 }
 
 export function runRecordBarApp(opts: RecordBarOptions): number {
@@ -219,6 +252,8 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     let panelAttached = false;
     let appHeld = false;
     let paused = false;
+    let finishing = false;
+    let canClose = false;
 
     const { choices: monitors, defaultIndex } = getMonitorChoices();
     let selectedMonitorIdx = defaultIndex;
@@ -230,12 +265,12 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     const detectedMics = listMicrophones();
     const micChoices: MicDevice[] =
       detectedMics.length > 0
-        ? [{ name: '@DEFAULT_SOURCE@', label: 'Micrófono del sistema (predeterminado)' }, ...detectedMics]
+        ? [{ name: '@DEFAULT_SOURCE@', label: _('System microphone (default)') }, ...detectedMics]
         : [];
 
     const win = new Gtk.ApplicationWindow({
       application: app,
-      title: `${PIN_WINDOW_PREFIX}Grabación`,
+      title: `${PIN_WINDOW_PREFIX}${_('Recording')}`,
       decorated: false,
       resizable: false,
     });
@@ -253,32 +288,32 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     handle.set_child(box);
     win.set_child(handle);
 
-    const statusLabel = new Gtk.Label({ label: 'Grabar' });
+    const statusLabel = new Gtk.Label({ label: _('Record') });
 
     // Target mode dropdown (Screen / Region / Window) shown when launched without fixed CLI target
-    const targetDrop = Gtk.DropDown.new_from_strings(['Pantalla', 'Región', 'Ventana']);
+    const targetDrop = Gtk.DropDown.new_from_strings([_('Screen'), _('Region'), _('Window')]);
     targetDrop.set_selected(0);
-    targetDrop.set_tooltip_text('Qué grabar: pantalla completa, región o ventana');
+    targetDrop.set_tooltip_text(_('What to record: full screen, region or window'));
     targetDrop.visible = opts.target.kind === 'screen';
 
     // Monitor selector shown automatically when recording screen with >1 monitor
     const monitorDrop = Gtk.DropDown.new_from_strings(monitors.map(m => m.label));
     monitorDrop.set_selected(defaultIndex);
-    monitorDrop.set_tooltip_text('Seleccionar pantalla a grabar');
+    monitorDrop.set_tooltip_text(_('Choose the screen to record'));
     monitorDrop.connect('notify::selected', () => {
       selectedMonitorIdx = monitorDrop.get_selected();
     });
 
     const pickRegionBtn = new Gtk.Button({
-      label: 'Elegir área…',
-      tooltip_text: 'Seleccionar región de la pantalla',
+      label: _('Choose area…'),
+      tooltip_text: _('Select a region of the screen'),
       visible: false,
     });
 
-    let windowModel = Gtk.StringList.new(['Sin ventanas']);
+    let windowModel = Gtk.StringList.new([_('No windows')]);
     const windowDrop = new Gtk.DropDown({
       model: windowModel,
-      tooltip_text: 'Seleccionar ventana a grabar',
+      tooltip_text: _('Choose the window to record'),
       visible: false,
     });
     windowDrop.connect('notify::selected', () => {
@@ -290,7 +325,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       const labels =
         windowChoices.length > 0
           ? windowChoices.map(w => (w.title.length > 36 ? `${w.title.slice(0, 35)}…` : w.title))
-          : ['Sin ventanas disponibles'];
+          : [_('No windows available')];
       windowModel = Gtk.StringList.new(labels);
       windowDrop.set_model(windowModel);
       selectedWindowIdx = 0;
@@ -338,14 +373,14 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
 
     const fmtDrop = Gtk.DropDown.new_from_strings(FORMATS.map(f => f.toUpperCase()));
     fmtDrop.set_selected(Math.max(0, FORMATS.indexOf(format)));
-    fmtDrop.set_tooltip_text('Formato de salida');
+    fmtDrop.set_tooltip_text(_('Output format'));
     fmtDrop.connect('notify::selected', () => {
       format = FORMATS[fmtDrop.get_selected()] ?? 'mp4';
     });
 
     const desktopToggle = new Gtk.ToggleButton({
       icon_name: 'audio-speakers-symbolic',
-      tooltip_text: 'Grabar audio del escritorio',
+      tooltip_text: _('Record desktop audio'),
       active: desktopAudio,
     });
     desktopToggle.connect('toggled', () => {
@@ -356,18 +391,18 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       icon_name: 'audio-input-microphone-symbolic',
       tooltip_text:
         micChoices.length === 0
-          ? 'No se detectó ningún micrófono'
-          : 'Grabar micrófono',
+          ? _('No microphone was found')
+          : _('Record microphone'),
       active: micAudio && micChoices.length > 0,
       sensitive: micChoices.length > 0,
     });
 
     const micDrop = Gtk.DropDown.new_from_strings(
-      micChoices.length > 0 ? micChoices.map(m => m.label) : ['Sin micrófono'],
+      micChoices.length > 0 ? micChoices.map(m => m.label) : [_('No microphone')],
     );
     const initialMicIdx = Math.max(0, micChoices.findIndex(m => m.name === selectedMicDevice));
     micDrop.set_selected(initialMicIdx);
-    micDrop.set_tooltip_text('Seleccionar micrófono');
+    micDrop.set_tooltip_text(_('Choose a microphone'));
     micDrop.visible = micChoices.length > 1 && micToggle.active;
     micDrop.connect('notify::selected', () => {
       const m = micChoices[micDrop.get_selected()];
@@ -385,10 +420,10 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       spacing: 4,
     });
     clicksToggleContent.append(new Gtk.Image({ icon_name: 'input-mouse-symbolic' }));
-    clicksToggleContent.append(new Gtk.Label({ label: 'Clics' }));
+    clicksToggleContent.append(new Gtk.Label({ label: _('Clicks') }));
     const clicksToggle = new Gtk.ToggleButton({
       child: clicksToggleContent,
-      tooltip_text: 'Mostrar animación de clics de ratón en la grabación',
+      tooltip_text: _('Show mouse click animation in the recording'),
       active: showClicks,
     });
     clicksToggle.connect('toggled', () => {
@@ -397,26 +432,26 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
 
     const startBtn = new Gtk.Button({
       icon_name: 'media-record-symbolic',
-      tooltip_text: 'Iniciar grabación',
+      tooltip_text: _('Start recording'),
     });
     startBtn.add_css_class('destructive-action');
 
     const pauseBtn = new Gtk.Button({
       icon_name: 'media-playback-pause-symbolic',
-      tooltip_text: 'Pausar / Reanudar',
+      tooltip_text: _('Pause / Resume'),
       visible: false,
     });
 
     const stopBtn = new Gtk.Button({
       icon_name: 'media-playback-stop-symbolic',
-      tooltip_text: 'Detener y guardar',
+      tooltip_text: _('Stop and save'),
       visible: false,
     });
     stopBtn.add_css_class('suggested-action');
 
     const cancelBtn = new Gtk.Button({
       icon_name: 'window-close-symbolic',
-      tooltip_text: 'Cancelar',
+      tooltip_text: _('Cancel'),
       has_frame: false,
     });
 
@@ -496,19 +531,29 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
         pushRecordingState(true, paused, elapsedSec, format.toUpperCase(), showClicks);
     };
 
+    const closeWindow = () => {
+      canClose = true;
+      releaseAppHold();
+      win.close();
+    };
+
     const finishRecording = (discard: boolean) => {
+      if (finishing)
+        return;
       stopTimers();
       clearPanelState();
       starting = false;
-      stopBtn.sensitive = false;
-      pauseBtn.sensitive = false;
 
       if (!recorder) {
-        releaseAppHold();
-        win.close();
+        closeWindow();
         return;
       }
-      statusLabel.set_label(discard ? 'Cancelando…' : 'Guardando…');
+      // The process must outlive stop(): it flushes the muxer and runs ffmpeg asynchronously
+      finishing = true;
+      stopBtn.sensitive = false;
+      pauseBtn.sensitive = false;
+      cancelBtn.sensitive = false;
+      statusLabel.set_label(discard ? _('Cancelling…') : _('Saving…'));
       const active = recorder;
       recorder = null;
       active
@@ -517,22 +562,19 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
           if (savedPath) {
             notifySavedFile(
               'SoleraCapture',
-              `Grabación guardada: ${GLib.path_get_basename(savedPath)}`,
+              fmt(_('Recording saved: {file}'), { file: GLib.path_get_basename(savedPath) }),
               savedPath,
               'camera-video-symbolic',
             );
             print(savedPath);
           }
-          releaseAppHold();
-          win.close();
         })
         .catch(err => {
           const msg = err instanceof Error ? err.message : String(err);
-          sendDesktopNotification('SoleraCapture — Error al grabar', msg, 'dialog-error-symbolic');
+          sendDesktopNotification(_('SoleraCapture — Recording error'), msg, 'dialog-error-symbolic');
           printerr(`SoleraCapture record stop: ${msg}`);
-          releaseAppHold();
-          win.close();
-        });
+        })
+        .finally(closeWindow);
     };
 
     const launchRecorder = (recOpts: RecordOptions) => {
@@ -540,6 +582,8 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       recorder
         .start()
         .then(() => {
+          if (finishing)
+            return;
           starting = false;
           elapsedSec = 0;
           paused = false;
@@ -562,6 +606,8 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
           });
         })
         .catch(err => {
+          if (finishing)
+            return;
           starting = false;
           recorder = null;
           clearPanelState();
@@ -587,7 +633,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
         } else if (uiTargetMode === 'window') {
           const w = windowChoices[selectedWindowIdx];
           if (!w) {
-            statusLabel.set_label('No hay ventanas disponibles');
+            statusLabel.set_label(_('No windows available'));
             return;
           }
           resolvedTarget = { kind: 'window', windowId: w.id };
@@ -635,7 +681,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       startBtn.visible = false;
       pauseBtn.visible = true;
       stopBtn.visible = true;
-      statusLabel.set_label('Iniciando…');
+      statusLabel.set_label(_('Starting…'));
 
       panelAttached = pushRecordingState(true, false, 0, format.toUpperCase(), showClicks);
       if (panelAttached) {
@@ -657,12 +703,19 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
           },
         );
 
-        // If the GNOME Shell extension is disabled mid-recording, re-show the floating control bar
+        // If the GNOME Shell extension is disabled mid-recording, re-show the floating
+        // control bar, and hand the controls back to the panel when it returns
         extensionWatchId = Gio.bus_watch_name(
           Gio.BusType.SESSION,
           DBUS_NAME,
           Gio.BusNameWatcherFlags.NONE,
-          null,
+          () => {
+            if (panelAttached || !recorder)
+              return;
+            panelAttached = pushRecordingState(true, paused, elapsedSec, format.toUpperCase(), showClicks);
+            if (panelAttached)
+              win.set_visible(false);
+          },
           () => {
             if (panelAttached && (recorder || starting)) {
               panelAttached = false;
@@ -698,16 +751,33 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     cancelBtn.connect('clicked', () => finishRecording(true));
 
     win.connect('close-request', () => {
+      if (canClose)
+        return false;
+      if (finishing)
+        return true;
+      if (recorder) {
+        finishRecording(false);
+        return true;
+      }
       stopTimers();
       clearPanelState();
       releaseAppHold();
-      if (recorder) {
-        const active = recorder;
-        recorder = null;
-        active.stop(false).catch(() => {});
-      }
       return false;
     });
+
+    // Logout, `kill` and Ctrl+C save the recording instead of dropping it
+    for (const signum of [SIGHUP, SIGINT, SIGTERM]) {
+      GLibUnix.signal_add(GLib.PRIORITY_HIGH, signum, () => {
+        finishRecording(false);
+        return GLib.SOURCE_CONTINUE;
+      });
+    }
+
+    // Keep the process alive until any remux ends, even if the bar is closed right away
+    app.hold();
+    recoverAndNotify(opts.outputPath)
+      .catch(err => printerr(`SoleraCapture recover: ${err}`))
+      .finally(() => app.release());
 
     if (opts.autostart) {
       beginRecording().catch(() => {});

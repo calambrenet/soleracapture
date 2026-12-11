@@ -2,11 +2,51 @@ import Cairo from 'cairo';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import { _ } from '../../shared/i18n';
 
 export interface ShiftMatch {
   dy: number;
   meanDiff: number;
   zeroDiff: number;
+}
+
+export interface StaticBands {
+  top: number;
+  bottom: number;
+}
+
+const MAX_STATIC_FRACTION = 0.35;
+const STATIC_TOLERANCE = 8;
+
+/**
+ * Measures the rows that stay put at the top and bottom of two consecutive frames:
+ * sticky headers and footers. They do not scroll, so they must not take part in the
+ * alignment nor be repeated in the stitched image.
+ */
+export function findStaticBands(
+  prev: Uint8Array,
+  next: Uint8Array,
+  width: number,
+  height: number,
+  rowstride: number,
+  channels: number,
+): StaticBands {
+  const isStaticRow = (y: number): boolean => {
+    const start = y * rowstride;
+    for (let i = start; i < start + width * channels; i++) {
+      if (Math.abs(prev[i] - next[i]) > STATIC_TOLERANCE)
+        return false;
+    }
+    return true;
+  };
+  const limit = Math.floor(height * MAX_STATIC_FRACTION);
+  let top = 0;
+  while (top < limit && isStaticRow(top))
+    top++;
+  let bottom = 0;
+  while (bottom < limit && isStaticRow(height - 1 - bottom))
+    bottom++;
+  return { top, bottom };
 }
 
 /**
@@ -20,7 +60,9 @@ export function findVerticalShift(
   height: number,
   rowstride: number,
   channels: number,
+  bands: StaticBands = { top: 0, bottom: 0 },
 ): ShiftMatch {
+  const scrollHeight = height - bands.top - bands.bottom;
   const marginX = Math.min(Math.floor(width * 0.08), 32);
   const sampleStepX = Math.max(1, Math.floor((width - marginX * 2) / 48));
 
@@ -42,13 +84,18 @@ export function findVerticalShift(
   };
 
   const evaluateShift = (dy: number): number => {
-    const rawStart = Math.max(0, -dy);
-    const rawEnd = Math.min(height, height - dy);
+    const rawStart = Math.max(bands.top, bands.top - dy);
+    const rawEnd = Math.min(height - bands.bottom, height - bands.bottom - dy);
     const rawOverlap = rawEnd - rawStart;
-    if (rawOverlap < Math.max(16, Math.floor(height * 0.08)))
+    if (rawOverlap < Math.max(16, Math.floor(scrollHeight * 0.08)))
       return 255;
 
-    const edgePad = Math.min(12, Math.floor(rawOverlap * 0.1));
+    // Ignore the edges, where translucent headers or shadows change a bit on every frame.
+    // Large jumps leave little overlap, so there the margin has to shrink.
+    const edgePad =
+      rawOverlap > scrollHeight * 0.5
+        ? Math.min(48, Math.floor(height * 0.12))
+        : Math.min(12, Math.floor(rawOverlap * 0.1));
     const startNext = rawStart + edgePad;
     const endNext = rawEnd - edgePad;
     const sampleStepY = Math.max(1, Math.floor((endNext - startNext) / 48));
@@ -67,7 +114,7 @@ export function findVerticalShift(
   if (zeroDiff < 1.5)
     return { dy: 0, meanDiff: zeroDiff, zeroDiff };
 
-  const maxShift = Math.floor(height * 0.92);
+  const maxShift = Math.floor(scrollHeight * 0.92);
   let bestDy = 0;
   let bestDiff = zeroDiff;
 
@@ -101,7 +148,7 @@ export function stitchFramesToPng(
   outPath: string,
 ): { path: string; width: number; height: number; usedFrames: number; skippedJumps: number } {
   if (framePaths.length === 0)
-    throw new Error('No hay fotogramas para unir');
+    throw new Error(_('There are no frames to stitch'));
 
   const firstPix = GdkPixbuf.Pixbuf.new_from_file(framePaths[0]);
   const width = firstPix.get_width();
@@ -111,20 +158,19 @@ export function stitchFramesToPng(
   let prevPixels: Uint8Array = firstPix.get_pixels();
   let curY = 0;
   let skippedJumps = 0;
+  // Only rows that stayed static between every pair of used frames are safe to crop
+  let staticTop = height;
+  let staticBottom = height;
 
   for (let i = 1; i < framePaths.length; i++) {
     const pix = GdkPixbuf.Pixbuf.new_from_file(framePaths[i]);
     if (pix.get_width() !== width || pix.get_height() !== height)
       continue;
     const nextPixels: Uint8Array = pix.get_pixels();
-    const match = findVerticalShift(
-      prevPixels,
-      nextPixels,
-      width,
-      height,
-      pix.get_rowstride(),
-      pix.get_n_channels(),
-    );
+    const stride = pix.get_rowstride();
+    const channels = pix.get_n_channels();
+    const bands = findStaticBands(prevPixels, nextPixels, width, height, stride, channels);
+    const match = findVerticalShift(prevPixels, nextPixels, width, height, stride, channels, bands);
 
     if (match.zeroDiff < 2.5)
       continue;
@@ -135,17 +181,19 @@ export function stitchFramesToPng(
       continue;
     }
 
+    staticTop = Math.min(staticTop, bands.top);
+    staticBottom = Math.min(staticBottom, bands.bottom);
     curY += match.dy;
     placements.push({ path: framePaths[i], y: curY });
     prevPixels = nextPixels;
   }
 
-  let minY = 0;
-  let maxY = height;
-  for (const p of placements) {
-    if (p.y < minY) minY = p.y;
-    if (p.y + height > maxY) maxY = p.y + height;
-  }
+  if (placements.length < 2)
+    staticTop = staticBottom = 0;
+
+  const minY = Math.min(...placements.map(p => p.y));
+  const lastY = Math.max(...placements.map(p => p.y));
+  const maxY = lastY + height;
 
   const totalHeight = Math.min(32000, Math.max(height, maxY - minY));
   const outSurface = new Cairo.ImageSurface(Cairo.Format.ARGB32, width, totalHeight);
@@ -153,8 +201,15 @@ export function stitchFramesToPng(
 
   for (const p of placements) {
     const surf = Cairo.ImageSurface.createFromPNG(p.path);
+    // Keep a sticky header only on the topmost frame and a sticky footer only on the last one
+    const top = p.y === minY ? 0 : staticTop;
+    const bottom = p.y === lastY ? 0 : staticBottom;
+    cr.save();
+    cr.rectangle(0, p.y - minY + top, width, height - top - bottom);
+    cr.clip();
     cr.setSourceSurface(surf, 0, p.y - minY);
     cr.paint();
+    cr.restore();
   }
   cr.$dispose();
 

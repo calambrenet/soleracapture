@@ -1,18 +1,18 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { DBUS_IFACE_XML, DBUS_NAME, DBUS_PATH, MonitorInfo, Rect, WindowInfo } from '../shared/core';
+import {
+  DBUS_IFACE_XML,
+  DBUS_NAME,
+  DBUS_PATH,
+  isSoleraCliArgv,
+  MonitorInfo,
+  Rect,
+  WindowInfo,
+} from '../shared/core';
+import { _ } from '../shared/i18n';
 
-const TRUSTED_BIN_NAMES = new Set([
-  'soleracapture-shot',
-  'soleracapture-ocr',
-  'soleracapture-record',
-  'soleracapture-ui',
-]);
-
-function isTrustedSoleraSender(sender: string): boolean {
-  if (!sender)
-    return false;
+function isOwnCli(sender: string): boolean {
   try {
     const res = Gio.DBus.session.call_sync(
       'org.freedesktop.DBus',
@@ -26,23 +26,8 @@ function isTrustedSoleraSender(sender: string): boolean {
       null,
     );
     const pid = res.deepUnpack()[0] as number;
-    if (!pid)
-      return false;
-    const [ok, bytes] = GLib.file_get_contents(`/proc/${pid}/cmdline`);
-    if (!ok || !bytes)
-      return false;
-    const args = new TextDecoder().decode(bytes).split('\0').filter(Boolean);
-    const homeBin = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin']);
-    return args.some(arg => {
-      const base = GLib.path_get_basename(arg);
-      if (!TRUSTED_BIN_NAMES.has(base))
-        return false;
-      return (
-        arg.startsWith(`${homeBin}/`) ||
-        arg.startsWith('/usr/bin/') ||
-        arg.startsWith('/usr/local/bin/')
-      );
-    });
+    const [, bytes] = GLib.file_get_contents(`/proc/${pid}/cmdline`);
+    return isSoleraCliArgv(new TextDecoder().decode(bytes).split('\0').filter(Boolean));
   } catch {
     return false;
   }
@@ -85,28 +70,24 @@ export class CaptureDBusService {
         this.replyAsync(invocation, () => this.backend.captureRegionInteractive(includeCursor, tempFile));
       },
       CaptureScreenAsync: ([includeCursor, tempFile]: [boolean, boolean], invocation: any) => {
-        const sender = invocation.get_sender?.() || '';
-        if (!isTrustedSoleraSender(sender)) {
-          Main.notify(
-            'SoleraCapture',
-            'Un proceso externo ha solicitado una captura de pantalla por D-Bus',
-          );
-        }
-        this.replyAsync(invocation, () => this.backend.captureScreenDirect(includeCursor, tempFile));
+        const notice = this.externalCaptureNotice(
+          invocation,
+          _('Another program took a screenshot through D-Bus'),
+        );
+        this.replyAsync(invocation, () => this.backend.captureScreenDirect(includeCursor, tempFile), notice);
       },
       CaptureWindowAsync: (
         [windowId, includeCursor, tempFile]: [number, boolean, boolean],
         invocation: any,
       ) => {
-        const sender = invocation.get_sender?.() || '';
-        if (windowId > 0 && !isTrustedSoleraSender(sender)) {
-          Main.notify(
-            'SoleraCapture',
-            'Un proceso externo ha solicitado capturar una ventana por D-Bus',
-          );
-        }
-        this.replyAsync(invocation, () =>
-          this.backend.captureWindow(windowId, includeCursor, tempFile),
+        const notice =
+          windowId > 0
+            ? this.externalCaptureNotice(invocation, _('Another program captured a window through D-Bus'))
+            : null;
+        this.replyAsync(
+          invocation,
+          () => this.backend.captureWindow(windowId, includeCursor, tempFile),
+          notice,
         );
       },
       ListWindows: (): string => JSON.stringify(this.backend.listWindows()),
@@ -164,7 +145,7 @@ export class CaptureDBusService {
     try {
       this.exported.emit_signal('RecordingControl', new GLib.Variant('(s)', [action]));
     } catch (err) {
-      logError(err, 'SoleraCapture: fallo al emitir señal RecordingControl');
+      logError(err, 'SoleraCapture: could not emit the RecordingControl signal');
     }
   }
 
@@ -206,9 +187,22 @@ export class CaptureDBusService {
     this.watchedSender = '';
   }
 
-  private replyAsync(invocation: any, task: () => Promise<string>): void {
+  /**
+   * Informative only: any process in the session can call this service or run our CLI.
+   * The caller is checked up front because it may be gone once the capture finishes.
+   */
+  private externalCaptureNotice(invocation: any, message: string): string | null {
+    return isOwnCli(invocation.get_sender() || '') ? null : message;
+  }
+
+  private replyAsync(invocation: any, task: () => Promise<string>, notice: string | null = null): void {
     task()
-      .then(result => invocation.return_value(new GLib.Variant('(s)', [result])))
+      .then(result => {
+        // Notify after the pixels are grabbed so the banner never shows up in the capture
+        if (notice && result)
+          Main.notify('SoleraCapture', notice);
+        invocation.return_value(new GLib.Variant('(s)', [result]));
+      })
       .catch(err =>
         invocation.return_dbus_error(
           `${DBUS_NAME}.Error`,

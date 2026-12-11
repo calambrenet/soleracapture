@@ -10,6 +10,7 @@ import {
   PIN_WINDOW_PREFIX,
   resolveSavePath,
 } from '../shared/core';
+import { _, fmt } from '../shared/i18n';
 import {
   attachFileDragSource,
   copyTextureToClipboard,
@@ -116,8 +117,8 @@ export function runPinApp(opts: PinOptions): number {
         parent.make_directory_with_parents(null);
       Gio.File.new_for_path(opts.imagePath).copy(destFile, Gio.FileCopyFlags.OVERWRITE, null, null);
       const base = GLib.path_get_basename(dest);
-      flashBadge(`Guardado: ${base}`);
-      notifySavedFile('SoleraCapture', `Pin guardado: ${base}`, dest);
+      flashBadge(fmt(_('Saved: {file}'), { file: base }));
+      notifySavedFile('SoleraCapture', fmt(_('Pin saved: {file}'), { file: base }), dest);
     };
 
     const addPillBtn = (icon: string, tooltip: string, fn: () => void) => {
@@ -141,27 +142,27 @@ export function runPinApp(opts: PinOptions): number {
       }
     };
 
-    addPillBtn('document-edit-symbolic', 'Editar (E)', openInEditor);
+    addPillBtn('document-edit-symbolic', _('Edit (E)'), openInEditor);
 
     const liveTextBtn = new Gtk.ToggleButton({
       icon_name: 'edit-find-symbolic',
-      tooltip_text: 'Seleccionar texto en la imagen (Live Text / O)',
+      tooltip_text: _('Select text on the image (Live Text / O)'),
       has_frame: false,
     });
     liveTextBtn.connect('toggled', () => liveText.setActive(liveTextBtn.active));
     pill.append(liveTextBtn);
 
-    addPillBtn('edit-copy-symbolic', 'Copiar (Ctrl+C)', () => {
+    addPillBtn('edit-copy-symbolic', _('Copy (Ctrl+C)'), () => {
       copyTextureToClipboard(texture);
-      flashBadge('Copiado');
+      flashBadge(_('Copied'));
     });
-    addPillBtn('zoom-original-symbolic', 'Tamaño 100% (1)', () => {
+    addPillBtn('zoom-original-symbolic', _('Size 100% (1)'), () => {
       zoom = 1.0;
       applySize();
       flashBadge('100%');
     });
-    addPillBtn('document-save-symbolic', 'Guardar copia (Ctrl+S)', saveCopy);
-    addPillBtn('window-close-symbolic', 'Cerrar Pin (Esc)', () => win.close());
+    addPillBtn('document-save-symbolic', _('Save a copy (Ctrl+S)'), saveCopy);
+    addPillBtn('window-close-symbolic', _('Close pin (Esc)'), () => win.close());
     overlay.add_overlay(pill);
 
     win.set_child(overlay);
@@ -186,7 +187,7 @@ export function runPinApp(opts: PinOptions): number {
       if (state & Gdk.ModifierType.CONTROL_MASK) {
         opacity = clampOpacity(opacity + step);
         win.set_opacity(opacity);
-        flashBadge(`Opacidad ${Math.round(opacity * 100)}%`);
+        flashBadge(fmt(_('Opacity {percent}%'), { percent: Math.round(opacity * 100) }));
       } else {
         zoom = clampZoom(zoom + step);
         applySize();
@@ -208,7 +209,7 @@ export function runPinApp(opts: PinOptions): number {
           liveText.copySelectionOrAll();
         else {
           copyTextureToClipboard(texture);
-          flashBadge('Copiado');
+          flashBadge(_('Copied'));
         }
         return true;
       }
@@ -233,7 +234,7 @@ export function runPinApp(opts: PinOptions): number {
       if (keyval === Gdk.KEY_0) {
         opacity = 1.0;
         win.set_opacity(1.0);
-        flashBadge('Opacidad 100%');
+        flashBadge(fmt(_('Opacity {percent}%'), { percent: 100 }));
         return true;
       }
       return false;

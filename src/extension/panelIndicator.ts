@@ -6,7 +6,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import { formatAccelLabel, formatRecordClock } from '../shared/core';
-import { formatMenuLabel, t } from '../shared/i18n';
+import { _, formatMenuLabel } from '../shared/i18n';
 
 export interface IndicatorCallbacks {
   onRegion: () => void;
@@ -25,15 +25,7 @@ export interface IndicatorCallbacks {
 
 interface ShortcutBoundItem {
   item: any;
-  labelKey:
-    | 'capture.region'
-    | 'capture.window'
-    | 'capture.screen'
-    | 'capture.scroll'
-    | 'capture.record'
-    | 'capture.ocr'
-    | 'capture.color'
-    | 'record.stop';
+  label: string;
   settingKey: string;
 }
 
@@ -105,20 +97,17 @@ export class PanelIndicator {
       return item;
     };
 
-    const bindShortcutLabel = (
-      item: any,
-      labelKey: ShortcutBoundItem['labelKey'],
-      settingKey: string,
-    ) => {
-      this.boundItems.push({ item, labelKey, settingKey });
-      item.label.set_text(formatMenuLabel(t(labelKey), readShortcut(settingKey)));
+    const bindShortcutLabel = (item: any, settingKey: string) => {
+      const label: string = item.label.get_text();
+      this.boundItems.push({ item, label, settingKey });
+      item.label.set_text(formatMenuLabel(label, readShortcut(settingKey)));
     };
 
     // Active recording controls (shown only while recording)
-    this.stopItem = addImmediateAction(t('record.stop'), this.callbacks.onRecordStop);
-    bindShortcutLabel(this.stopItem, 'record.stop', 'shortcut-record');
-    this.pauseItem = addImmediateAction(t('record.pause'), this.callbacks.onRecordPauseToggle);
-    this.cancelItem = addImmediateAction(t('record.cancel'), this.callbacks.onRecordCancel);
+    this.stopItem = addImmediateAction(_('Stop and save recording'), this.callbacks.onRecordStop);
+    bindShortcutLabel(this.stopItem, 'shortcut-record');
+    this.pauseItem = addImmediateAction(_('Pause recording'), this.callbacks.onRecordPauseToggle);
+    this.cancelItem = addImmediateAction(_('Cancel and discard recording'), this.callbacks.onRecordCancel);
     this.recSep = new PopupMenu.PopupSeparatorMenuItem();
     btn.menu.addMenuItem(this.recSep);
     this.stopItem.visible = false;
@@ -126,20 +115,20 @@ export class PanelIndicator {
     this.cancelItem.visible = false;
     this.recSep.visible = false;
 
-    const regionItem = addAction(t('capture.region'), this.callbacks.onRegion);
-    bindShortcutLabel(regionItem, 'capture.region', 'shortcut-region');
-    const windowItem = addAction(t('capture.window'), this.callbacks.onWindow);
-    bindShortcutLabel(windowItem, 'capture.window', 'shortcut-window');
-    const screenItem = addAction(t('capture.screen'), this.callbacks.onScreen);
-    bindShortcutLabel(screenItem, 'capture.screen', 'shortcut-screen');
-    const scrollItem = addAction(t('capture.scroll'), this.callbacks.onScroll);
-    bindShortcutLabel(scrollItem, 'capture.scroll', 'shortcut-scroll');
-    this.startRecordItem = addAction(t('capture.record'), this.callbacks.onRecord);
-    bindShortcutLabel(this.startRecordItem, 'capture.record', 'shortcut-record');
-    const ocrItem = addAction(t('capture.ocr'), this.callbacks.onOcr);
-    bindShortcutLabel(ocrItem, 'capture.ocr', 'shortcut-ocr');
-    const colorItem = addAction(t('capture.color'), this.callbacks.onColor);
-    bindShortcutLabel(colorItem, 'capture.color', 'shortcut-color');
+    const regionItem = addAction(_('Capture region'), this.callbacks.onRegion);
+    bindShortcutLabel(regionItem, 'shortcut-region');
+    const windowItem = addAction(_('Capture window / covered'), this.callbacks.onWindow);
+    bindShortcutLabel(windowItem, 'shortcut-window');
+    const screenItem = addAction(_('Capture full screen'), this.callbacks.onScreen);
+    bindShortcutLabel(screenItem, 'shortcut-screen');
+    const scrollItem = addAction(_('Scrolling capture'), this.callbacks.onScroll);
+    bindShortcutLabel(scrollItem, 'shortcut-scroll');
+    this.startRecordItem = addAction(_('Record screen / video'), this.callbacks.onRecord);
+    bindShortcutLabel(this.startRecordItem, 'shortcut-record');
+    const ocrItem = addAction(_('Extract text (OCR)'), this.callbacks.onOcr);
+    bindShortcutLabel(ocrItem, 'shortcut-ocr');
+    const colorItem = addAction(_('Color picker'), this.callbacks.onColor);
+    bindShortcutLabel(colorItem, 'shortcut-color');
 
     // Keep menu shortcut hints synchronized live with user preferences
     const uniqueKeys = new Set(this.boundItems.map(b => b.settingKey));
@@ -149,7 +138,7 @@ export class PanelIndicator {
           const accel = readShortcut(key);
           for (const entry of this.boundItems) {
             if (entry.settingKey === key)
-              entry.item.label.set_text(formatMenuLabel(t(entry.labelKey), accel));
+              entry.item.label.set_text(formatMenuLabel(entry.label, accel));
           }
         });
         this.settingsSignalIds.push(id);
@@ -158,7 +147,7 @@ export class PanelIndicator {
 
     btn.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-    const openDirItem = new PopupMenu.PopupMenuItem(t('menu.openDir'));
+    const openDirItem = new PopupMenu.PopupMenuItem(_('Open screenshots folder'));
     openDirItem.connect('activate', () => {
       const dir = this.callbacks.getSaveDir();
       const file = Gio.File.new_for_path(dir);
@@ -168,7 +157,7 @@ export class PanelIndicator {
     });
     btn.menu.addMenuItem(openDirItem);
 
-    const prefsItem = new PopupMenu.PopupMenuItem(t('menu.prefs'));
+    const prefsItem = new PopupMenu.PopupMenuItem(_('Preferences…'));
     prefsItem.connect('activate', () => this.callbacks.onPreferences());
     btn.menu.addMenuItem(prefsItem);
 
@@ -200,7 +189,7 @@ export class PanelIndicator {
       this.stopItem.visible = active;
     if (this.pauseItem) {
       this.pauseItem.visible = active;
-      this.pauseItem.label.set_text(paused ? t('record.resume') : t('record.pause'));
+      this.pauseItem.label.set_text(paused ? _('Resume recording') : _('Pause recording'));
     }
     if (this.cancelItem)
       this.cancelItem.visible = active;

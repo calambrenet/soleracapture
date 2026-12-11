@@ -10,7 +10,7 @@ const OCR_KEY_SCHEMA = new Secret.Schema(
 
 const OCR_KEY_ATTRS = { service: 'ocr-api-key' };
 
-export function loadOcrApiKeySecret(): string | null {
+function loadOcrApiKeySecret(): string | null {
   try {
     const val = Secret.password_lookup_sync(OCR_KEY_SCHEMA, OCR_KEY_ATTRS, null);
     return typeof val === 'string' ? val : null;
@@ -39,4 +39,15 @@ export function storeOcrApiKeySecret(apiKey: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Reads the key from the keyring, migrating the plaintext one older versions kept in dconf. */
+export function loadOcrApiKey(settings: GioSettingsLike): string {
+  const stored = loadOcrApiKeySecret();
+  if (stored)
+    return stored;
+  const legacyKey = settings.get_string('ocr-api-key').trim();
+  if (legacyKey && storeOcrApiKeySecret(legacyKey))
+    settings.set_string('ocr-api-key', '');
+  return legacyKey;
 }

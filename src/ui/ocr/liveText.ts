@@ -7,6 +7,7 @@ import {
   runOcrAsync,
   selectWordsInRect,
 } from './engine';
+import { _, fmt } from '../../shared/i18n';
 
 export interface LiveTextController {
   widget: any;
@@ -133,7 +134,7 @@ export function createLiveTextOverlay(
     const text = formatSelectedWords(selectedWords);
     if (text) {
       Gdk.Display.get_default()?.get_clipboard().set(text);
-      onFeedback(`Copiado: ${text.length > 36 ? `${text.slice(0, 36)}…` : text}`);
+      onFeedback(fmt(_('Copied: {text}'), { text: text.length > 36 ? `${text.slice(0, 36)}…` : text }));
     }
   });
   area.add_controller(drag);
@@ -142,20 +143,20 @@ export function createLiveTextOverlay(
     if (ocrResult || loading)
       return;
     loading = true;
-    onFeedback('Analizando texto (OCR)…');
+    onFeedback(_('Analyzing text (OCR)…'));
     runOcrAsync(imagePath)
       .then(res => {
         loading = false;
         ocrResult = res;
         area.queue_draw();
         if (res.words.length > 0) {
-          onFeedback(`Texto listo (${res.words.length} palabras) · Arrastra para copiar`);
+          onFeedback(fmt(_('Text ready ({count} words) · Drag to copy'), { count: res.words.length }));
         } else if (res.text) {
           // HTTP Vision backends without bounding boxes copy full text directly
           Gdk.Display.get_default()?.get_clipboard().set(res.text);
-          onFeedback('Texto OCR copiado al portapapeles');
+          onFeedback(_('OCR text copied to the clipboard'));
         } else {
-          onFeedback('No se detectó texto en la imagen');
+          onFeedback(_('No text was found in the image'));
         }
       })
       .catch(err => {
@@ -187,7 +188,7 @@ export function createLiveTextOverlay(
           : (ocrResult?.text || '');
       if (text) {
         Gdk.Display.get_default()?.get_clipboard().set(text);
-        onFeedback('Texto copiado al portapapeles');
+        onFeedback(_('Text copied to the clipboard'));
       }
       return text;
     },

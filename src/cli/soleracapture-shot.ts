@@ -8,19 +8,20 @@ import {
   parseShotArgs,
   resolveUiBinary,
 } from '../shared/core';
+import { _, bindUiTranslations, fmt, N_ } from '../shared/i18n';
 
-const USAGE = `Uso: soleracapture-shot [opciones]
-  -r, --region          Captura interactiva de región (por defecto)
-  -s, --screen          Captura directa de pantalla completa
-  -w, --window [id]     Captura ventana (interactivo o por ID, incluso ocluida)
-  -l, --list-windows    Lista ventanas capturables en JSON
-  -c, --color           Selector interactivo de color (#HEX)
-  -p, --pin             Fija la captura en pantalla como tarjeta flotante (Pin)
-  -e, --editor          Abre la captura directamente en el editor de anotaciones
-      --cursor          Incluir cursor del ratón
-      --stdout          Escribe el PNG resultante por stdout (para pipelines)
-  -o, --output <ruta>   Guarda el PNG en la ruta indicada
-  -h, --help            Muestra esta ayuda`;
+const USAGE = N_(`Usage: soleracapture-shot [options]
+  -r, --region          Interactive region capture (default)
+  -s, --screen          Capture the full screen directly
+  -w, --window [id]     Capture a window (interactive or by ID, even if covered)
+  -l, --list-windows    List capturable windows as JSON
+  -c, --color           Interactive color picker (#HEX)
+  -p, --pin             Pin the capture to the screen as a floating card
+  -e, --editor          Open the capture in the annotation editor
+      --cursor          Include the mouse pointer
+      --stdout          Write the PNG to stdout (for pipelines)
+  -o, --output <path>   Save the PNG to the given path
+  -h, --help            Show this help`);
 
 function callDBus(method: string, params: any): string {
   const res = Gio.DBus.session.call_sync(
@@ -46,9 +47,10 @@ function writeStdoutBytes(bytes: Uint8Array): void {
 }
 
 function main(): void {
+  bindUiTranslations();
   const opts = parseShotArgs(ARGV);
   if (opts.mode === 'help') {
-    print(USAGE);
+    print(_(USAGE));
     return;
   }
 
@@ -110,7 +112,7 @@ function main(): void {
   try {
     const [ok, contents] = tempFile.load_contents(null);
     if (!ok)
-      throw new Error(`No se pudo leer la captura temporal: ${path}`);
+      throw new Error(fmt(_('Could not read the image: {path}'), { path }));
 
     if (opts.stdout) {
       writeStdoutBytes(contents);

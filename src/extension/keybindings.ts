@@ -97,7 +97,7 @@ export class KeybindingManager {
           this.gnomeKeybindings.set_strv(key, backup[key]);
       }
     } catch (err) {
-      logError(err, 'SoleraCapture: fallo al restaurar atajos de GNOME');
+      logError(err, 'SoleraCapture: could not restore the GNOME shortcuts');
     } finally {
       this.settings.set_string('saved-gnome-keybindings', '');
     }

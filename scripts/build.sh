@@ -58,12 +58,19 @@ COMMON_FLAGS=(
   --outfile="$DIST_BIN/soleracapture-ui"
 chmod +x "$DIST_BIN/soleracapture-shot" "$DIST_BIN/soleracapture-ocr" "$DIST_BIN/soleracapture-record" "$DIST_BIN/soleracapture-ui"
 
-"$ESBUILD" "$ROOT/tests/core.test.ts" "${COMMON_FLAGS[@]}" --outfile="$DIST_TESTS/core.test.js"
+for test in core recorder i18n; do
+  "$ESBUILD" "$ROOT/tests/$test.test.ts" "${COMMON_FLAGS[@]}" --outfile="$DIST_TESTS/$test.test.js"
+done
+"$ESBUILD" "$ROOT/tests/shell/shell.test.ts" "${COMMON_FLAGS[@]}" --outfile="$DIST_TESTS/shell.test.js"
 
 cp "$ROOT/src/extension/metadata.json" "$DIST_EXT/metadata.json"
 cp "$ROOT/src/extension/stylesheet.css" "$DIST_EXT/stylesheet.css"
 cp "$ROOT/data/schemas/org.gnome.shell.extensions.soleracapture.gschema.xml" "$DIST_EXT/schemas/"
 glib-compile-schemas "$DIST_EXT/schemas/"
+while read -r lang; do
+  mkdir -p "$DIST_EXT/locale/$lang/LC_MESSAGES"
+  msgfmt --check-format --output-file="$DIST_EXT/locale/$lang/LC_MESSAGES/soleracapture.mo" "$ROOT/po/$lang.po"
+done < "$ROOT/po/LINGUAS"
 
 echo "Built SoleraCapture -> $ROOT/dist"
 

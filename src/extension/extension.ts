@@ -2,7 +2,8 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
-import { Rect, resolveSavePath, resolveUiBinary } from '../shared/core';
+import { Rect, removeDirRecursive, resolveSavePath, resolveUiBinary } from '../shared/core';
+import { _, fmt } from '../shared/i18n';
 import {
   captureDirectScreen,
   captureFrozenStage,
@@ -11,6 +12,7 @@ import {
   copyTextToClipboard,
   deliverCapture,
   destroyNotificationSource,
+  errorMessage,
   getEffectiveSaveDir,
   listCaptureMonitors,
   listCaptureWindows,
@@ -44,7 +46,11 @@ export default class SoleraCaptureExtension extends Extension implements Capture
     this.settings = this.getSettings();
 
     const trigger = (fn: () => Promise<unknown>) => {
-      fn().catch(err => logError(err, 'SoleraCapture'));
+      fn().catch(err => {
+        logError(err, 'SoleraCapture');
+        if (this.enabled)
+          Main.notify('SoleraCapture', fmt(_('Capture failed: {error}'), { error: errorMessage(err) }));
+      });
     };
 
     this.keybindings = new KeybindingManager(this.settings, {
@@ -107,7 +113,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   }
 
   listWindows() {
-    return listCaptureWindows().map(({ actor: _actor, ...info }) => info);
+    return listCaptureWindows(false).map(({ actor: _actor, ...info }) => info);
   }
 
   listMonitors() {
@@ -129,9 +135,9 @@ export default class SoleraCaptureExtension extends Extension implements Capture
 
   async captureWindow(windowId: number, _includeCursor: boolean, tempFile: boolean): Promise<string> {
     if (windowId > 0) {
-      const target = listCaptureWindows().find(w => w.id === windowId);
+      const target = listCaptureWindows(false).find(w => w.id === windowId);
       if (!target)
-        throw new Error(`No se encontró la ventana con ID ${windowId}`);
+        throw new Error(fmt(_('There is no window with ID {id}'), { id: windowId }));
       const pngBytes = await captureWindowActor(target.actor);
       return deliverCapture(pngBytes, this.settings, tempFile);
     }
@@ -181,12 +187,13 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       const frozen = await captureFrozenStage();
       if (!this.enabled)
         return null;
-      const overlay = new SelectionOverlay('region', frozen, listCaptureWindows(), listCaptureMonitors());
+      const overlay = new SelectionOverlay('region', frozen, listCaptureWindows(true), listCaptureMonitors());
       this.activeOverlay = overlay;
       const res = await overlay.open();
       return res.kind === 'region' ? res.rect : null;
     } finally {
       this.openingOverlay = false;
+      this.activeOverlay?.close();
       this.activeOverlay = null;
     }
   }
@@ -230,11 +237,12 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       const frozen = await captureFrozenStage();
       if (!this.enabled)
         return;
-      const overlay = new SelectionOverlay('region', frozen, listCaptureWindows(), listCaptureMonitors());
+      const overlay = new SelectionOverlay('region', frozen, listCaptureWindows(true), listCaptureMonitors());
       this.activeOverlay = overlay;
       res = await overlay.open();
     } finally {
       this.openingOverlay = false;
+      this.activeOverlay?.close();
       this.activeOverlay = null;
     }
     if (!this.enabled || res?.kind !== 'region')
@@ -244,8 +252,10 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       res.rect,
       (sessionDir, frameCount) => {
         this.activeScroll = null;
-        if (frameCount === 0)
+        if (!this.enabled || frameCount === 0) {
+          removeDirRecursive(sessionDir);
           return;
+        }
         const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir();
         const out = resolveSavePath(
           this.settings.get_string('save-dir'),
@@ -272,7 +282,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   private spawnUiHelper(args: string[]): void {
     const uiBin = resolveUiBinary();
     if (!GLib.file_test(uiBin, GLib.FileTest.IS_EXECUTABLE)) {
-      Main.notify('SoleraCapture', 'No se encontró soleracapture-ui en el PATH');
+      Main.notify('SoleraCapture', _('soleracapture-ui was not found in PATH'));
       return;
     }
     Gio.Subprocess.new([uiBin, ...args], Gio.SubprocessFlags.NONE);
@@ -283,7 +293,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   }
 
   private async runOverlay(mode: OverlayMode, tempFile: boolean, includeCursor = false): Promise<string> {
-    if (!this.enabled || this.openingOverlay || this.activeOverlay)
+    if (!this.enabled || this.openingOverlay || this.activeOverlay || this.activeScroll)
       return '';
 
     this.openingOverlay = true;
@@ -291,7 +301,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       const frozen = await captureFrozenStage();
       if (!this.enabled)
         return '';
-      const windows = mode === 'screen' ? [] : listCaptureWindows();
+      const windows = mode === 'screen' ? [] : listCaptureWindows(true);
       const monitors = listCaptureMonitors();
       const overlay = new SelectionOverlay(mode, frozen, windows, monitors);
       this.activeOverlay = overlay;
@@ -302,7 +312,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
 
       if (result.kind === 'color') {
         copyTextToClipboard(result.hex);
-        Main.notify('SoleraCapture', `Color ${result.hex} copiado al portapapeles`);
+        Main.notify('SoleraCapture', fmt(_('Color {hex} copied to the clipboard'), { hex: result.hex }));
         return result.hex;
       }
 
@@ -323,6 +333,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       return await deliverCapture(pngBytes, this.settings, tempFile);
     } finally {
       this.openingOverlay = false;
+      this.activeOverlay?.close();
       this.activeOverlay = null;
     }
   }

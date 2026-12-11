@@ -20,11 +20,13 @@ jobs:
             typescript \
             esbuild \
             glib2 \
+            gettext \
             cairo \
             gdk-pixbuf2 \
             gstreamer \
             gst-plugins-base \
             gst-plugins-good \
+            gst-plugins-bad \
             gst-plugins-ugly \
             ffmpeg \
             libheif \
@@ -38,4 +40,44 @@ jobs:
         run: ./scripts/build.sh
 
       - name: Run GJS self-checks
-        run: gjs -m dist/tests/core.test.js
+        run: ./scripts/test.sh
+
+  # Runs the extension inside a headless GNOME Shell. Not required to merge until it has
+  # proven stable on hosted runners.
+  shell-integration:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install GNOME Shell and dependencies
+        run: |
+          pacman -Syu --noconfirm \
+            git \
+            gjs \
+            typescript \
+            esbuild \
+            gettext \
+            gnome-shell \
+            gtk4 \
+            libadwaita \
+            gstreamer \
+            gst-plugins-base \
+            gst-plugins-good \
+            gst-plugins-bad \
+            gst-plugins-ugly \
+            gst-plugin-pipewire \
+            pipewire \
+            wireplumber \
+            ffmpeg \
+            libsecret \
+            libsoup3
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Bundle
+        run: ./scripts/build.sh --no-typecheck
+
+      - name: Run the headless GNOME Shell tests
+        run: ./tests/shell/run.sh

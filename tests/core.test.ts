@@ -1,4 +1,5 @@
 import Cairo from 'cairo';
+import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {
@@ -9,6 +10,7 @@ import {
   clampOpacity,
   clampZoom,
   computeHudPosition,
+  computeScrollHudPosition,
   computeThumbnailPosition,
   createShmTempPath,
   detectNewlyPressedButtons,
@@ -20,12 +22,17 @@ import {
   formatFilename,
   formatRecordClock,
   getPrivateTempDir,
+  isSoleraAppId,
+  isSoleraCliArgv,
   mergeKeybindingBackup,
   normalizeRect,
   parseShotArgs,
+  pruneStagingDir,
   rectsIntersect,
+  removeDirRecursive,
   resolveSavePath,
   rgbToHex,
+  selectRecordableWindows,
 } from '../src/shared/core';
 import {
   cloneData,
@@ -34,12 +41,12 @@ import {
   hitTestAnnotation,
   translateAnnotation,
 } from '../src/ui/editor/model';
-import { formatMenuLabel, t } from '../src/shared/i18n';
+import { fmt, formatMenuLabel } from '../src/shared/i18n';
 import { exportAnnotatedPng } from '../src/ui/editor/render';
 import { convertExportColorMode, hasHeifEncoder, replaceExtension } from '../src/ui/hdr/export';
 import { formatSelectedWords, parseTesseractTsv, selectWordsInRect } from '../src/ui/ocr/engine';
 import { buildGstPipeline, isAnimatedFormat } from '../src/ui/recorder/engine';
-import { stitchFramesToPng } from '../src/ui/stitcher/stitch';
+import { findStaticBands, stitchFramesToPng } from '../src/ui/stitcher/stitch';
 
 function assertEq(actual: unknown, expected: unknown, label: string): void {
   const a = JSON.stringify(actual);
@@ -311,7 +318,7 @@ const gifPipe = buildGstPipeline(
 assertEq(gifPipe.includes('pulsesrc'), false, 'animated gif pipeline omits audio tracks');
 assertEq(gifPipe.includes('matroskamux'), true, 'animated gif pipeline records temp MKV');
 
-// 12. Phase 6 HDR HEIC/AVIF export, HDR->SDR tonemap, ES/EN i18n, and keybinding backup merge
+// 12. Phase 6 SDR HEIC/AVIF export, i18n helpers, and keybinding backup merge
 const mergedKb = JSON.parse(
   mergeKeybindingBackup(
     JSON.stringify({ 'show-screenshot-ui': ['Print'] }),
@@ -327,8 +334,7 @@ assertEq(
 
 assertEq(replaceExtension('/tmp/shot.png', 'sdr-heic'), '/tmp/shot.heic', 'replaceExtension -> heic');
 assertEq(replaceExtension('/tmp/shot.png', 'sdr-avif'), '/tmp/shot.avif', 'replaceExtension -> avif');
-assertEq(t('capture.region', 'en'), 'Capture region', 'i18n EN');
-assertEq(t('capture.region', 'es'), 'Capturar región', 'i18n ES');
+assertEq(fmt('{a} de {b}: {c}', { a: 1, b: 'x' }), '1 de x: {c}', 'fmt fills known placeholders only');
 assertEq(formatAccelLabel('<Ctrl><Shift><Alt>r'), 'Ctrl+Shift+Alt+R', 'formatAccelLabel formats modifiers and key');
 assertEq(formatMenuLabel('Capturar región', 'Print'), 'Capturar región (Print)', 'formatMenuLabel joins base and shortcut');
 assertEq(formatMenuLabel('Capturar región', ''), 'Capturar región', 'formatMenuLabel omits parens when empty');
@@ -396,5 +402,141 @@ assertEq(
   [],
   'detectNewlyPressedButtons ignores button release',
 );
+
+// 14. Own-window detection (pins kept above, recorder window list)
+assertEq(isSoleraAppId('org.soleralinux.Capture.Pin'), true, 'isSoleraAppId matches our app ids');
+assertEq(isSoleraAppId(null, undefined, 'soleracapture-ui'), true, 'isSoleraAppId matches the fallback WM_CLASS');
+assertEq(isSoleraAppId(null, '', 'org.gnome.Nautilus'), false, 'isSoleraAppId rejects other apps');
+assertEq(isSoleraAppId('org.soleralinux.CaptureFake'), false, 'isSoleraAppId needs the whole prefix');
+const makeWindow = (id: number, wmClass: string, isOnActiveWorkspace: boolean) => ({
+  id,
+  title: `w${id}`,
+  wmClass,
+  rect: { x: 0, y: 0, width: 10, height: 10 },
+  workspaceIndex: isOnActiveWorkspace ? 0 : 1,
+  isOnActiveWorkspace,
+  isOccluded: false,
+});
+assertEq(
+  selectRecordableWindows([
+    makeWindow(1, 'org.soleralinux.Capture.Recorder', true),
+    makeWindow(2, 'firefox', true),
+    makeWindow(3, 'org.gnome.Nautilus', false),
+  ]).map(w => w.id),
+  [2],
+  'selectRecordableWindows drops the recorder bar and other workspaces',
+);
+
+// 15. D-Bus caller check: only the script gjs runs counts
+const home = '/home/u';
+assertEq(isSoleraCliArgv(['gjs', '-m', '/usr/bin/soleracapture-shot', '-s'], home), true, 'CLI argv: system install');
+assertEq(isSoleraCliArgv(['/usr/bin/gjs-console', '-m', `${home}/.local/bin/soleracapture-shot`], home), true, 'CLI argv: user install');
+assertEq(isSoleraCliArgv(['python3', 'x.py', '/usr/bin/soleracapture-shot'], home), false, 'CLI argv: other interpreter');
+assertEq(isSoleraCliArgv(['gjs', '/tmp/x.js', '/usr/bin/soleracapture-shot'], home), false, 'CLI argv: name in a later argument');
+assertEq(isSoleraCliArgv(['gjs', '-m', '/tmp/soleracapture-shot'], home), false, 'CLI argv: script in another folder');
+assertEq(isSoleraCliArgv([], home), false, 'CLI argv: empty');
+
+// 16. Scroll HUD stays out of the captured rectangle
+const fullHd = { x: 0, y: 0, width: 1920, height: 1080 };
+const hudCases: Array<[string, { x: number; y: number; width: number; height: number }, { x: number; y: number } | null]> = [
+  ['above', { x: 200, y: 300, width: 800, height: 600 }, { x: 200, y: 246 }],
+  ['below', { x: 200, y: 0, width: 800, height: 600 }, { x: 200, y: 610 }],
+  ['right', { x: 0, y: 0, width: 800, height: 1080 }, { x: 810, y: 10 }],
+  ['left', { x: 1000, y: 0, width: 920, height: 1080 }, { x: 570, y: 10 }],
+  ['no room', fullHd, null],
+];
+for (const [name, rect, expected] of hudCases)
+  assertEq(computeScrollHudPosition(rect, [fullHd], 420, 44), expected, `computeScrollHudPosition: ${name}`);
+assertEq(
+  computeScrollHudPosition(fullHd, [fullHd, { x: 1920, y: 0, width: 1280, height: 720 }], 420, 44),
+  { x: 1930, y: 10 },
+  'computeScrollHudPosition: full screen moves to the next monitor',
+);
+
+// 17. Stitching with sticky header and footer
+{
+  const W = 600;
+  const H = 400;
+  const dir = GLib.dir_make_tmp('sc-sticky-XXXXXX');
+  const page = new Cairo.ImageSurface(Cairo.Format.ARGB32, W, 2000);
+  const pc = new Cairo.Context(page);
+  pc.setSourceRGBA(1, 1, 1, 1);
+  pc.paint();
+  for (let y = 0; y < 2000; y += 10) {
+    pc.setSourceRGBA(((y * 7) % 256) / 255, ((y * 13) % 256) / 255, ((y * 29) % 256) / 255, 1);
+    pc.rectangle((y * 3) % 200, y, 150 + ((y * 11) % 250), 7);
+    pc.fill();
+  }
+  pc.$dispose();
+
+  const HEADER = 40;
+  const FOOTER = 24;
+  let offset = 0;
+  const frames = [0, 100, 102, 100].map((step, i) => {
+    offset += step;
+    const frame = new Cairo.ImageSurface(Cairo.Format.ARGB32, W, H);
+    const cr = new Cairo.Context(frame);
+    cr.setSourceSurface(page, 0, -offset);
+    cr.paint();
+    cr.setSourceRGBA(0, 0, 1, 1);
+    cr.rectangle(0, 0, W, HEADER);
+    cr.fill();
+    cr.setSourceRGBA(1, 0, 0, 1);
+    cr.rectangle(0, H - FOOTER, W, FOOTER);
+    cr.fill();
+    cr.$dispose();
+    const path = GLib.build_filenamev([dir, `frame-${i}.png`]);
+    frame.writeToPNG(path);
+    return path;
+  });
+
+  const pixbufs = frames.map(f => GdkPixbuf.Pixbuf.new_from_file(f));
+  const bands = findStaticBands(
+    pixbufs[0].get_pixels(),
+    pixbufs[1].get_pixels(),
+    W,
+    H,
+    pixbufs[0].get_rowstride(),
+    pixbufs[0].get_n_channels(),
+  );
+  assertEq(bands.top >= HEADER && bands.bottom >= FOOTER, true, 'findStaticBands measures header and footer');
+
+  const out = GLib.build_filenamev([dir, 'out.png']);
+  const res = stitchFramesToPng(frames, out);
+  assertEq([res.height, res.usedFrames, res.skippedJumps], [H + 302, 4, 0], 'sticky header: every frame aligned');
+
+  const result = GdkPixbuf.Pixbuf.new_from_file(out);
+  const pixels = result.get_pixels();
+  const countRows = (r: number, g: number, b: number) => {
+    let rows = 0;
+    for (let y = 0; y < result.get_height(); y++) {
+      const i = y * result.get_rowstride() + 590 * result.get_n_channels();
+      if (pixels[i] === r && pixels[i + 1] === g && pixels[i + 2] === b)
+        rows++;
+    }
+    return rows;
+  };
+  assertEq(countRows(0, 0, 255), HEADER, 'sticky header appears once');
+  assertEq(countRows(255, 0, 0), FOOTER, 'sticky footer appears once');
+  removeDirRecursive(dir);
+}
+
+// 18. Leftover intermediates are pruned by age
+{
+  const dir = GLib.dir_make_tmp('sc-staging-XXXXXX');
+  GLib.mkdir_with_parents(`${dir}/scroll-1`, 0o700);
+  for (const name of ['scroll-1/frame.png', 'recording-1.mkv', 'other.txt'])
+    GLib.file_set_contents(`${dir}/${name}`, 'x');
+  const now = Date.now() / 1000;
+  const listing = () =>
+    ['scroll-1', 'recording-1.mkv', 'other.txt'].filter(n => GLib.file_test(`${dir}/${n}`, GLib.FileTest.EXISTS));
+  pruneStagingDir(dir, now);
+  assertEq(listing().length, 3, 'pruneStagingDir keeps recent files');
+  pruneStagingDir(dir, now + 2 * 86400);
+  assertEq(listing(), ['recording-1.mkv', 'other.txt'], 'pruneStagingDir drops day-old scroll frames');
+  pruneStagingDir(dir, now + 8 * 86400);
+  assertEq(listing(), ['other.txt'], 'pruneStagingDir drops week-old recordings, never unknown files');
+  removeDirRecursive(dir);
+}
 
 print('ALL SOLERACAPTURE SELF-CHECKS PASSED');

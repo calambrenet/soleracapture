@@ -63,7 +63,7 @@ declare module 'system' {
 
 declare module 'gettext' {
   export function dgettext(domain: string, msgid: string): string;
-  export function gettext(msgid: string): string;
+  export function bindtextdomain(domain: string, dir: string): void;
 }
 
 declare module 'gi://GLib' {
@@ -89,6 +89,8 @@ declare module 'gi://GLib' {
     get_tmp_dir(): string;
     get_user_name(): string;
     get_user_cache_dir(): string;
+    get_user_data_dir(): string;
+    get_system_data_dirs(): string[];
     get_user_runtime_dir(): string;
     get_user_special_dir(dir: number): string | null;
     get_language_names(): string[];
@@ -218,6 +220,13 @@ declare module 'gi://Soup?version=3.0' {
 declare module 'gi://Secret?version=1' {
   const Secret: any;
   export default Secret;
+}
+declare module 'gi://GLibUnix?version=2.0' {
+  const GLibUnix: {
+    signal_add(priority: number, signum: number, handler: () => boolean): number;
+    [key: string]: any;
+  };
+  export default GLibUnix;
 }
 declare module 'gi://Gst?version=1.0' {
   const Gst: any;

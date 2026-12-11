@@ -4,6 +4,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import { createShmTempPath, THUMB_WINDOW_PREFIX } from '../shared/core';
+import { _ } from '../shared/i18n';
 import {
   attachFileDragSource,
   copyTextureToClipboard,
@@ -54,7 +55,7 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
       height_request: viewH,
     });
     picture.add_css_class('soleracapture-thumb-frame');
-    picture.set_tooltip_text('Arrastra para soltar en otra app');
+    picture.set_tooltip_text(_('Drag to drop into another app'));
     attachFileDragSource(picture, opts.imagePath, texture);
     previewOverlay.set_child(picture);
 
@@ -141,12 +142,12 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
       win.close();
     };
 
-    addBtn('document-edit-symbolic', 'Editar y anotar', () => launchChildMode('--editor'));
+    addBtn('document-edit-symbolic', _('Edit and annotate'), () => launchChildMode('--editor'));
 
     // macOS Live Text toggle directly on the preview image (no separate window needed)
     const liveTextBtn = new Gtk.ToggleButton({
       icon_name: 'edit-find-symbolic',
-      tooltip_text: 'Seleccionar texto directamente sobre la imagen (Live Text / OCR)',
+      tooltip_text: _('Select text directly on the image (Live Text / OCR)'),
       has_frame: false,
     });
     liveTextBtn.connect('toggled', () => {
@@ -158,7 +159,7 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
     });
     bar.append(liveTextBtn);
 
-    addBtn('edit-copy-symbolic', 'Copiar al portapapeles', btn => {
+    addBtn('edit-copy-symbolic', _('Copy to clipboard'), btn => {
       copyTextureToClipboard(texture);
       btn.set_icon_name('emblem-ok-symbolic');
       GLib.timeout_add(GLib.PRIORITY_DEFAULT, 900, () => {
@@ -167,15 +168,15 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
       });
     });
 
-    addBtn('view-pin-symbolic', 'Fijar en pantalla (Pin)', () => launchChildMode('--pin'));
+    addBtn('view-pin-symbolic', _('Pin to screen'), () => launchChildMode('--pin'));
 
     if (!opts.isTemp) {
-      addBtn('document-open-symbolic', 'Abrir imagen', () => {
+      addBtn('document-open-symbolic', _('Open image'), () => {
         Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(opts.imagePath).get_uri(), null);
         win.close();
       });
 
-      addBtn('user-trash-symbolic', 'Mover captura a la papelera', () => {
+      addBtn('user-trash-symbolic', _('Move capture to trash'), () => {
         try {
           Gio.File.new_for_path(opts.imagePath).trash(null);
         } catch {
@@ -185,7 +186,7 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
       });
     }
 
-    addBtn('window-close-symbolic', 'Cerrar (Esc)', () => win.close());
+    addBtn('window-close-symbolic', _('Close (Esc)'), () => win.close());
 
     root.append(bar);
     win.set_child(root);

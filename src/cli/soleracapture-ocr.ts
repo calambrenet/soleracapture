@@ -3,15 +3,16 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as system from 'system';
 import { createShmTempPath, DBUS_NAME, DBUS_PATH } from '../shared/core';
+import { _, bindUiTranslations, fmt, N_ } from '../shared/i18n';
 import { clearOcrCache, getOcrCacheStats, runOcr } from '../ui/ocr/engine';
 
-const USAGE = `Uso: soleracapture-ocr <comando|imagen.png> [opciones]
-  <imagen.png>          Extrae texto de una imagen (--json para cajas y latencia)
-  --region              Captura una región interactiva y extrae su texto
-  probe [imagen.png]    Prueba el motor OCR configurado (latencia y cajas)
-  cache show            Muestra estadísticas de la caché local de OCR
-  cache clear           Vacía la caché local de OCR
-  -h, --help            Muestra esta ayuda`;
+const USAGE = N_(`Usage: soleracapture-ocr <command|image.png> [options]
+  <image.png>           Extract text from an image (--json for boxes and latency)
+  --region              Capture an interactive region and extract its text
+  probe [image.png]     Try the configured OCR engine (latency and boxes)
+  cache show            Show statistics of the local OCR cache
+  cache clear           Empty the local OCR cache
+  -h, --help            Show this help`);
 
 function createProbeSamplePng(): string {
   const path = createShmTempPath('soleracapture-ocr-probe');
@@ -46,20 +47,25 @@ function captureRegionTemp(): string {
 }
 
 function main(): void {
+  bindUiTranslations();
   const args = ARGV.slice();
   if (args.length === 0 || args.includes('-h') || args.includes('--help')) {
-    print(USAGE);
+    print(_(USAGE));
     return;
   }
 
   if (args[0] === 'cache') {
     if (args[1] === 'clear') {
       const n = clearOcrCache();
-      print(`Caché OCR vaciada (${n} entradas eliminadas).`);
+      print(fmt(_('Cache cleared ({count} files deleted).'), { count: n }));
       return;
     }
     const stats = getOcrCacheStats();
-    print(`Directorio: ${stats.dir}\nEntradas:   ${stats.count}\nTamaño:     ${stats.totalBytes} bytes`);
+    print(fmt(_('Folder: {dir}\nEntries: {count}\nSize: {bytes} bytes'), {
+      dir: stats.dir,
+      count: stats.count,
+      bytes: stats.totalBytes,
+    }));
     return;
   }
 

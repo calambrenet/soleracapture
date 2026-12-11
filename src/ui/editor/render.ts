@@ -3,6 +3,7 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import { createShmTempPath } from '../../shared/core';
+import { _ } from '../../shared/i18n';
 import {
   Annotation,
   EditorState,
@@ -232,7 +233,7 @@ function drawWatermark(
 
   const lines =
     wm.preset === 'activate-solera'
-      ? ['Activar Solera Linux', 'Ve a Configuración para activar Solera.']
+      ? [_('Activate Solera Linux'), _('Go to Settings to activate Solera.')]
       : [GLib.DateTime.new_now_local().format('%Y-%m-%d %H:%M:%S') || ''];
 
   cr.selectFontFace('Sans', Cairo.FontSlant.NORMAL, Cairo.FontWeight.NORMAL);

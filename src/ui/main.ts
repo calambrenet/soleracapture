@@ -1,6 +1,7 @@
 import GLib from 'gi://GLib';
 import * as system from 'system';
 import { removeDirRecursive, resolveSavePath } from '../shared/core';
+import { _, bindUiTranslations, fmt, N_ } from '../shared/i18n';
 import { runEditorApp } from './editor/editorWindow';
 import { notifySavedFile } from './helpers';
 import { runOcrApp } from './ocr/ocrWindow';
@@ -10,18 +11,19 @@ import { runRecordBarApp } from './recorder/recordBar';
 import { listSortedFrames, stitchFramesToPng } from './stitcher/stitch';
 import { runThumbnailApp } from './thumbnail';
 
-const USAGE = `Uso: soleracapture-ui <modo> <ruta> [opciones]
-  --thumbnail <ruta>    Muestra la miniatura flotante post-captura
-  --editor <ruta>       Abre el editor de anotaciones y marcas de agua
-  --pin <ruta>          Fija la imagen como ventana flotante siempre encima
-  --ocr <ruta>          Extrae texto de la imagen (Tesseract / API externa)
-  --stitch <dir>        Une fotogramas de captura con scroll en un PNG largo
-  --record              Abre la barra flotante de grabación de pantalla/audio
-  --output <ruta>       Ruta de salida para --stitch o --record
-  --timeout <seg>       Segundos antes de ocultar la miniatura (defecto: 6)
-  --temp                Elimina la imagen temporal al cerrar`;
+const USAGE = N_(`Usage: soleracapture-ui <mode> <path> [options]
+  --thumbnail <path>    Show the floating thumbnail after a capture
+  --editor <path>       Open the annotation and watermark editor
+  --pin <path>          Pin the image as a floating window, always on top
+  --ocr <path>          Extract text from the image (Tesseract / external API)
+  --stitch <dir>        Join scrolling capture frames into one long PNG
+  --record              Open the floating screen/audio recording bar
+  --output <path>       Output path for --stitch or --record
+  --timeout <sec>       Seconds before the thumbnail hides (default: 6)
+  --temp                Delete the temporary image on close`);
 
 function main(): number {
+  bindUiTranslations();
   let mode: 'thumbnail' | 'editor' | 'pin' | 'ocr' | 'stitch' | 'record' | 'help' = 'help';
   let targetPath = '';
   let outputPath = '';
@@ -128,7 +130,7 @@ function main(): number {
   }
 
   if (mode === 'help' || !targetPath) {
-    print(USAGE);
+    print(_(USAGE));
     return mode === 'help' ? 0 : 1;
   }
 
@@ -142,7 +144,7 @@ function main(): number {
     const frames = listSortedFrames(targetPath);
     if (frames.length === 0) {
       removeDirRecursive(targetPath);
-      throw new Error('No se capturaron fotogramas para unir');
+      throw new Error(_('No frames were captured to stitch'));
     }
     const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir();
     const out = outputPath || resolveSavePath('', 'SoleraScroll_%Y-%m-%d_%H-%M-%S.png', pictures);
@@ -155,8 +157,11 @@ function main(): number {
     const base = GLib.path_get_basename(out);
     const body =
       stitchResult.skippedJumps > 0
-        ? `Captura con scroll guardada (${base}) · Aviso: se omitieron ${stitchResult.skippedJumps} saltos rápidos`
-        : `Captura con scroll guardada: ${base}`;
+        ? fmt(_('Scrolling capture saved ({file}) · {count} fast jumps could not be aligned'), {
+            file: base,
+            count: stitchResult.skippedJumps,
+          })
+        : fmt(_('Scrolling capture saved: {file}'), { file: base });
     notifySavedFile('SoleraCapture', body, out);
     return runThumbnailApp({ imagePath: out, timeoutSec, isTemp: false });
   }

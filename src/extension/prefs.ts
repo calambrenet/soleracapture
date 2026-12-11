@@ -4,7 +4,8 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
-import { loadOcrApiKeySecret, storeOcrApiKeySecret } from '../shared/secrets';
+import { loadOcrApiKey, storeOcrApiKeySecret } from '../shared/secrets';
+import { _, N_, fmt } from '../shared/i18n';
 
 function detectTesseract(): string | null {
   const inPath = GLib.find_program_in_path('tesseract');
@@ -40,26 +41,26 @@ function clearLocalOcrCache(): number {
 
 const OCR_BACKENDS: Array<{ id: string; label: string }> = [
   { id: 'tesseract', label: 'Tesseract (local offline)' },
-  { id: 'http', label: 'API HTTP / Vision externa' },
+  { id: 'http', label: N_('External HTTP / Vision API') },
 ];
 
 const RECORD_FORMATS: Array<{ id: string; label: string }> = [
   { id: 'mp4', label: 'MP4 (H.264)' },
   { id: 'webm', label: 'WebM (VP9 / VP8)' },
   { id: 'mkv', label: 'MKV (Matroska)' },
-  { id: 'gif', label: 'GIF animado' },
-  { id: 'webp', label: 'WebP animado' },
-  { id: 'apng', label: 'APNG animado' },
+  { id: 'gif', label: N_('Animated GIF') },
+  { id: 'webp', label: N_('Animated WebP') },
+  { id: 'apng', label: N_('Animated APNG') },
 ];
 
 const SHORTCUT_DEFS: Array<{ key: string; title: string; fallback: string[] }> = [
-  { key: 'shortcut-region', title: 'Capturar región', fallback: ['Print'] },
-  { key: 'shortcut-screen', title: 'Capturar pantalla completa', fallback: ['<Shift>Print'] },
-  { key: 'shortcut-window', title: 'Capturar ventana', fallback: ['<Alt>Print'] },
-  { key: 'shortcut-scroll', title: 'Captura con scroll', fallback: ['<Ctrl><Shift>Print'] },
-  { key: 'shortcut-record', title: 'Grabar / detener pantalla', fallback: ['<Ctrl><Shift><Alt>R'] },
-  { key: 'shortcut-ocr', title: 'Extraer texto (OCR)', fallback: ['<Super><Shift>o'] },
-  { key: 'shortcut-color', title: 'Selector de color', fallback: ['<Super><Shift>c'] },
+  { key: 'shortcut-region', title: N_('Capture region'), fallback: ['Print'] },
+  { key: 'shortcut-screen', title: N_('Capture full screen'), fallback: ['<Shift>Print'] },
+  { key: 'shortcut-window', title: N_('Capture window'), fallback: ['<Alt>Print'] },
+  { key: 'shortcut-scroll', title: N_('Scrolling capture'), fallback: ['<Ctrl><Shift>Print'] },
+  { key: 'shortcut-record', title: N_('Record / stop screen'), fallback: ['<Ctrl><Shift><Alt>R'] },
+  { key: 'shortcut-ocr', title: N_('Extract text (OCR)'), fallback: ['<Super><Shift>o'] },
+  { key: 'shortcut-color', title: N_('Color picker'), fallback: ['<Super><Shift>c'] },
 ];
 
 const MODIFIER_KEYS = new Set<number>([
@@ -83,7 +84,7 @@ function addComboSetting(
   title: string,
   options: ReadonlyArray<{ id: string; label: string }>,
 ): void {
-  const model = Gtk.StringList.new(options.map(o => o.label));
+  const model = Gtk.StringList.new(options.map(o => _(o.label)));
   const row = new Adw.ComboRow({ title, model });
   const syncFromSettings = () => {
     const cur = settings.get_string(key);
@@ -110,7 +111,7 @@ function openShortcutCaptureDialog(
     transient_for: parentWindow,
     modal: true,
     resizable: false,
-    title: `Atajo: ${title}`,
+    title: fmt(_('Shortcut: {action}'), { action: title }),
     default_width: 380,
   });
 
@@ -124,13 +125,13 @@ function openShortcutCaptureDialog(
   });
   box.append(
     new Gtk.Label({
-      label: `Pulsa la nueva combinación de teclas para «${title}».`,
+      label: fmt(_('Press the new key combination for "{action}".'), { action: title }),
       wrap: true,
     }),
   );
   box.append(
     new Gtk.Label({
-      label: 'Esc para cancelar · Retroceso para desactivar el atajo',
+      label: _('Esc to cancel · Backspace to disable the shortcut'),
       css_classes: ['dim-label'],
     }),
   );
@@ -170,13 +171,13 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
       icon_name: 'camera-photo-symbolic',
     });
 
-    const captureGroup = new Adw.PreferencesGroup({ title: 'Captura y guardado' });
+    const captureGroup = new Adw.PreferencesGroup({ title: _('Capture and saving') });
 
-    const dirRow = new Adw.EntryRow({ title: 'Carpeta de guardado (vacío = Imágenes/Screenshots)' });
+    const dirRow = new Adw.EntryRow({ title: _('Save folder (empty = Pictures/Screenshots)') });
     settings.bind('save-dir', dirRow, 'text', Gio.SettingsBindFlags.DEFAULT);
     captureGroup.add(dirRow);
 
-    const tplRow = new Adw.EntryRow({ title: 'Plantilla de nombre (%Y %m %d %H %M %S)' });
+    const tplRow = new Adw.EntryRow({ title: _('File name template (%Y %m %d %H %M %S)') });
     settings.bind('filename-template', tplRow, 'text', Gio.SettingsBindFlags.DEFAULT);
     captureGroup.add(tplRow);
 
@@ -186,29 +187,29 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
       group.add(row);
     };
 
-    addSwitch(captureGroup, 'copy-to-clipboard', 'Copiar automáticamente al portapapeles');
-    addSwitch(captureGroup, 'save-to-file', 'Guardar archivo PNG automáticamente');
-    addSwitch(captureGroup, 'show-thumbnail', 'Mostrar miniatura flotante tras capturar');
-    addSwitch(captureGroup, 'include-cursor', 'Incluir cursor del ratón en capturas de imagen');
+    addSwitch(captureGroup, 'copy-to-clipboard', _('Copy to the clipboard automatically'));
+    addSwitch(captureGroup, 'save-to-file', _('Save a PNG file automatically'));
+    addSwitch(captureGroup, 'show-thumbnail', _('Show a floating thumbnail after capturing'));
+    addSwitch(captureGroup, 'include-cursor', _('Include the mouse pointer in screenshots'));
 
     const timeoutRow = Adw.SpinRow.new_with_range(0, 60, 1);
-    timeoutRow.set_title('Auto-cierre de miniatura (segundos, 0 = manual)');
+    timeoutRow.set_title(_('Close the thumbnail after (seconds, 0 = manually)'));
     settings.bind('thumbnail-timeout', timeoutRow, 'value', Gio.SettingsBindFlags.DEFAULT);
     captureGroup.add(timeoutRow);
 
     page.add(captureGroup);
 
     const ocrGroup = new Adw.PreferencesGroup({
-      title: 'OCR (Reconocimiento de texto)',
-      description: 'Tesseract offline por defecto, o endpoint compatible con OpenAI Vision / HTTP.',
+      title: _('OCR (text recognition)'),
+      description: _('Offline Tesseract by default, or an OpenAI Vision compatible HTTP endpoint.'),
     });
 
     const tesseractPath = detectTesseract();
     const ocrStatusRow = new Adw.ActionRow({
-      title: tesseractPath ? 'Tesseract local disponible' : 'Tesseract local no está instalado',
+      title: tesseractPath ? _('Local Tesseract available') : _('Local Tesseract is not installed'),
       subtitle: tesseractPath
         ? tesseractPath
-        : 'Instala «tesseract» (p. ej. brew install tesseract) o cambia el motor OCR a «API HTTP».',
+        : _('Install "tesseract" or switch the OCR engine to the external API.'),
     });
     const statusIcon = new Gtk.Image({
       icon_name: tesseractPath ? 'emblem-ok-symbolic' : 'dialog-warning-symbolic',
@@ -224,77 +225,87 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
       group.add(row);
     };
 
-    addComboSetting(ocrGroup, settings, 'ocr-backend', 'Motor OCR', OCR_BACKENDS);
-    addEntry(ocrGroup, 'ocr-langs', 'Idiomas Tesseract (ej. spa+eng)');
-    addEntry(ocrGroup, 'ocr-api-url', 'URL API OCR externa (si motor = HTTP)');
+    addComboSetting(ocrGroup, settings, 'ocr-backend', _('OCR engine'), OCR_BACKENDS);
+    addEntry(ocrGroup, 'ocr-langs', _('Tesseract languages (e.g. spa+eng)'));
+    addEntry(ocrGroup, 'ocr-api-url', _('External OCR API URL'));
 
     const apiKeyRow = new Adw.PasswordEntryRow({
-      title: 'API Key OCR externa (almacenada en el depósito de claves)',
+      title: _('External OCR API key (stored in the keyring)'),
     });
-    const existingKey = loadOcrApiKeySecret() ?? (settings.get_string('ocr-api-key') || '');
-    if (existingKey) {
-      apiKeyRow.set_text(existingKey);
-      if (settings.get_string('ocr-api-key') && storeOcrApiKeySecret(existingKey))
+    // Reading the key may prompt to unlock the keyring: only do it once the HTTP engine is in use
+    let apiKeyLoaded = false;
+    const loadApiKeyIfNeeded = () => {
+      if (apiKeyLoaded || settings.get_string('ocr-backend') !== 'http')
+        return;
+      apiKeyLoaded = true;
+      apiKeyRow.set_text(loadOcrApiKey(settings));
+    };
+    loadApiKeyIfNeeded();
+    settings.connect('changed::ocr-backend', loadApiKeyIfNeeded);
+    apiKeyRow.set_show_apply_button(true);
+    apiKeyRow.connect('apply', () => {
+      const saved = storeOcrApiKeySecret(apiKeyRow.get_text());
+      if (saved)
         settings.set_string('ocr-api-key', '');
-    }
-    apiKeyRow.connect('changed', () => {
-      const val = apiKeyRow.get_text();
-      if (storeOcrApiKeySecret(val))
-        settings.set_string('ocr-api-key', '');
+      window.add_toast(
+        new Adw.Toast({
+          title: saved ? _('API key saved to the keyring') : _('Could not save the API key to the keyring'),
+        }),
+      );
     });
     ocrGroup.add(apiKeyRow);
 
-    addEntry(ocrGroup, 'ocr-api-model', 'Modelo API OCR (ej. gpt-4o-mini)');
+    addEntry(ocrGroup, 'ocr-api-model', _('OCR API model (e.g. gpt-4o-mini)'));
     addSwitch(
       ocrGroup,
       'ocr-cache-enabled',
-      'Guardar caché local de resultados OCR',
-      'Desactívalo si extraes texto de documentos confidenciales.',
+      _('Keep a local cache of OCR results'),
+      _('Turn it off if you extract text from confidential documents.'),
     );
 
     const clearCacheRow = new Adw.ActionRow({
-      title: 'Caché local de OCR',
-      subtitle: 'Elimina los textos extraídos guardados en disco.',
+      title: _('Local OCR cache'),
+      subtitle: _('Deletes the extracted text stored on disk.'),
     });
     const clearCacheBtn = new Gtk.Button({
-      label: 'Vaciar caché',
+      label: _('Clear cache'),
       valign: Gtk.Align.CENTER,
     });
     clearCacheBtn.connect('clicked', () => {
       const removed = clearLocalOcrCache();
-      clearCacheRow.set_subtitle(`Caché vaciada (${removed} archivos eliminados).`);
+      clearCacheRow.set_subtitle(fmt(_('Cache cleared ({count} files deleted).'), { count: removed }));
     });
     clearCacheRow.add_suffix(clearCacheBtn);
     ocrGroup.add(clearCacheRow);
     page.add(ocrGroup);
 
     const recGroup = new Adw.PreferencesGroup({
-      title: 'Grabación de pantalla y animaciones',
-      description: 'Usa PipeWire + GStreamer (MP4, WebM, MKV) y ffmpeg (GIF, WebP, APNG).',
+      title: _('Screen recording and animations'),
+      description: _('Uses PipeWire + GStreamer (MP4, WebM, MKV) and ffmpeg (GIF, WebP, APNG).'),
     });
-    addComboSetting(recGroup, settings, 'record-format', 'Formato por defecto', RECORD_FORMATS);
+    addComboSetting(recGroup, settings, 'record-format', _('Default format'), RECORD_FORMATS);
     const fpsRow = Adw.SpinRow.new_with_range(5, 60, 5);
-    fpsRow.set_title('FPS por defecto');
+    fpsRow.set_title(_('Default FPS'));
     settings.bind('record-fps', fpsRow, 'value', Gio.SettingsBindFlags.DEFAULT);
     recGroup.add(fpsRow);
-    addSwitch(recGroup, 'record-desktop-audio', 'Grabar audio del escritorio por defecto');
-    addSwitch(recGroup, 'record-mic-audio', 'Grabar micrófono por defecto');
+    addSwitch(recGroup, 'record-desktop-audio', _('Record desktop audio by default'));
+    addSwitch(recGroup, 'record-mic-audio', _('Record the microphone by default'));
     addSwitch(
       recGroup,
       'record-show-clicks',
-      'Mostrar animación de clics de ratón por defecto',
-      'Resalta cada clic con circunferencias concéntricas durante la grabación (también ajustable al iniciar).',
+      _('Show mouse click animation by default'),
+      _('Highlights each click with concentric circles while recording (can also be set when starting).'),
     );
     page.add(recGroup);
 
     const shortcutsGroup = new Adw.PreferencesGroup({
-      title: 'Atajos de teclado',
-      description: 'Haz clic en «Cambiar» para asignar una combinación nueva.',
+      title: _('Keyboard shortcuts'),
+      description: _('Click "Change" to assign a new combination.'),
     });
     for (const def of SHORTCUT_DEFS) {
-      const row = new Adw.ActionRow({ title: def.title });
+      const row = new Adw.ActionRow({ title: _(def.title) });
       const shortcutLabel = new Gtk.ShortcutLabel({
-        disabled_text: 'Desactivado',
+        disabled_text: _('Disabled'),
         valign: Gtk.Align.CENTER,
       });
       const refreshShortcut = () => {
@@ -305,18 +316,18 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
       settings.connect(`changed::${def.key}`, refreshShortcut);
 
       const editBtn = new Gtk.Button({
-        label: 'Cambiar',
+        label: _('Change'),
         valign: Gtk.Align.CENTER,
       });
       editBtn.connect('clicked', () => {
-        openShortcutCaptureDialog(window, def.title, accels => {
+        openShortcutCaptureDialog(window, _(def.title), accels => {
           settings.set_strv(def.key, accels);
         });
       });
 
       const resetBtn = new Gtk.Button({
         icon_name: 'edit-undo-symbolic',
-        tooltip_text: 'Restaurar atajo por defecto',
+        tooltip_text: _('Restore the default shortcut'),
         valign: Gtk.Align.CENTER,
         has_frame: false,
       });
@@ -331,12 +342,12 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
     }
     page.add(shortcutsGroup);
 
-    const sysGroup = new Adw.PreferencesGroup({ title: 'Integración con GNOME' });
+    const sysGroup = new Adw.PreferencesGroup({ title: _('GNOME integration') });
     addSwitch(
       sysGroup,
       'replace-gnome-keybindings',
-      'Reemplazar atajos nativos de GNOME (Impr Pant)',
-      'Restaura automáticamente los atajos originales si desactivas la extensión.',
+      _('Replace GNOME\'s own shortcuts (Print Screen)'),
+      _('The original shortcuts are restored when the extension is disabled.'),
     );
     page.add(sysGroup);
 

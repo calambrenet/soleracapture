@@ -1,5 +1,6 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import { _, fmt } from './i18n';
 
 export const DBUS_NAME = 'org.soleralinux.Capture.Shell';
 export const DBUS_PATH = '/org/soleralinux/Capture/Shell';
@@ -81,11 +82,55 @@ export interface WindowInfo {
   wmClass: string;
   rect: Rect;
   workspaceIndex: number;
+  isOnActiveWorkspace: boolean;
   isOccluded: boolean;
 }
 
 export const PIN_WINDOW_PREFIX = 'SoleraCapturePin:';
 export const THUMB_WINDOW_PREFIX = 'SoleraCaptureThumb:';
+
+const SOLERA_APP_ID_PREFIX = 'org.soleralinux.capture.';
+
+/** True when any of the given app-id / WM_CLASS values belongs to our own UI process. */
+export function isSoleraAppId(...ids: ReadonlyArray<string | null | undefined>): boolean {
+  return ids.some(id => {
+    const value = (id || '').toLowerCase();
+    return value.startsWith(SOLERA_APP_ID_PREFIX) || value === 'soleracapture-ui';
+  });
+}
+
+/**
+ * Leaves out our own windows (the recorder bar is hidden while recording, pins are just images)
+ * and other workspaces, whose windows Mutter does not repaint.
+ */
+export function selectRecordableWindows(windows: readonly WindowInfo[]): WindowInfo[] {
+  return windows.filter(w => w.isOnActiveWorkspace && !isSoleraAppId(w.wmClass));
+}
+
+const CLI_BIN_NAMES = new Set([
+  'soleracapture-shot',
+  'soleracapture-ocr',
+  'soleracapture-record',
+  'soleracapture-ui',
+]);
+
+/**
+ * Checks that a process command line is gjs running one of our installed scripts.
+ * Only the script gjs executes counts, not any later argument. A process can still
+ * fake its own command line, so use this to decide on notices, not to grant access.
+ */
+export function isSoleraCliArgv(argv: readonly string[], homeDir: string = GLib.get_home_dir()): boolean {
+  const interpreter = GLib.path_get_basename(argv[0] || '');
+  if (interpreter !== 'gjs' && interpreter !== 'gjs-console')
+    return false;
+  const script = argv.slice(1).find(arg => !arg.startsWith('-')) ?? '';
+  const slash = script.lastIndexOf('/');
+  const dir = script.slice(0, Math.max(0, slash));
+  return (
+    CLI_BIN_NAMES.has(script.slice(slash + 1)) &&
+    [`${homeDir}/.local/bin`, '/usr/bin', '/usr/local/bin'].includes(dir)
+  );
+}
 
 export interface ShotCliOptions {
   mode: 'region' | 'screen' | 'window' | 'list-windows' | 'color' | 'help';
@@ -285,6 +330,47 @@ export function getPrivateTempDir(): string {
   return fallback;
 }
 
+/**
+ * Private on-disk directory for large intermediates (scroll frames, animation sources).
+ * $XDG_RUNTIME_DIR is a small tmpfs shared with the session and wiped at logout.
+ */
+export function getStagingDir(): string {
+  const dir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'soleracapture', 'staging']);
+  GLib.mkdir_with_parents(dir, 0o700);
+  return dir;
+}
+
+// Scroll frames are only useful to the stitcher; failed exports may still be rescued by hand
+const STAGING_MAX_AGE_DAYS: ReadonlyArray<[prefix: string, days: number]> = [
+  ['scroll-', 1],
+  ['recording-', 7],
+];
+
+/** Removes intermediates left behind by a crash or a failed export. */
+export function pruneStagingDir(stagingDir: string, nowSec = Date.now() / 1000): void {
+  const dir = Gio.File.new_for_path(stagingDir);
+  const en = dir.enumerate_children(
+    'standard::name,standard::type,time::modified',
+    Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
+    null,
+  );
+  const stale: Array<{ path: string; isDir: boolean }> = [];
+  let info: any;
+  while ((info = en.next_file(null)) !== null) {
+    const name: string = info.get_name();
+    const days = STAGING_MAX_AGE_DAYS.find(([prefix]) => name.startsWith(prefix))?.[1];
+    if (days !== undefined && info.get_attribute_uint64('time::modified') < nowSec - days * 86400)
+      stale.push({ path: dir.get_child(name).get_path(), isDir: info.get_file_type() === Gio.FileType.DIRECTORY });
+  }
+  en.close(null);
+  for (const { path, isDir } of stale) {
+    if (isDir)
+      removeDirRecursive(path);
+    else
+      Gio.File.new_for_path(path).delete(null);
+  }
+}
+
 export function createShmTempPath(prefix = 'soleracapture'): string {
   const base = getPrivateTempDir();
   const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
@@ -392,6 +478,52 @@ export function clampOpacity(opacity: number): number {
   return Math.max(0.2, Math.min(1.0, Math.round(opacity * 100) / 100));
 }
 
+/**
+ * Finds a spot for the scroll-capture HUD that stays out of the captured rectangle:
+ * around it on its own monitor first, then on any other monitor. Returns null when
+ * the selection leaves no room at all.
+ */
+export function computeScrollHudPosition(
+  rect: Rect,
+  monitors: readonly Rect[],
+  hudWidth: number,
+  hudHeight: number,
+  gap = 10,
+): { x: number; y: number } | null {
+  const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+  const home = monitors.find(m => rectsIntersect(m, rect));
+  const candidates: Array<{ x: number; y: number }> = [];
+  if (home) {
+    const x = clamp(rect.x, home.x + gap, home.x + home.width - hudWidth - gap);
+    const y = clamp(rect.y, home.y + gap, home.y + home.height - hudHeight - gap);
+    candidates.push(
+      { x, y: rect.y - hudHeight - gap },
+      { x, y: rect.y + rect.height + gap },
+      { x: rect.x + rect.width + gap, y },
+      { x: rect.x - hudWidth - gap, y },
+    );
+  }
+  for (const m of monitors) {
+    if (m !== home)
+      candidates.push({ x: m.x + Math.round((m.width - hudWidth) / 2), y: m.y + 48 });
+  }
+
+  const fits = (p: { x: number; y: number }) => {
+    const box = { ...p, width: hudWidth, height: hudHeight };
+    return (
+      !rectsIntersect(box, rect) &&
+      monitors.some(
+        m =>
+          box.x >= m.x &&
+          box.y >= m.y &&
+          box.x + hudWidth <= m.x + m.width &&
+          box.y + hudHeight <= m.y + m.height,
+      )
+    );
+  };
+  return candidates.find(fits) ?? null;
+}
+
 export function computeThumbnailPosition(
   workArea: Rect,
   thumbWidth: number,
@@ -445,11 +577,11 @@ export function parseShotArgs(args: string[]): ShotCliOptions {
     } else if (arg === '--output' || arg === '-o') {
       const next = args[i + 1];
       if (!next)
-        throw new Error('--output requiere una ruta de destino');
+        throw new Error(_('--output needs a destination path'));
       opts.outputPath = next;
       i++;
     } else {
-      throw new Error(`Opción desconocida: ${arg}`);
+      throw new Error(fmt(_('Unknown option: {option}'), { option: arg }));
     }
   }
   return opts;

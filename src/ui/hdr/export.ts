@@ -1,5 +1,6 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import { _, fmt } from '../../shared/i18n';
 
 export type ExportColorMode = 'sdr-png' | 'sdr-heic' | 'sdr-avif';
 
@@ -34,7 +35,7 @@ export function convertExportColorMode(sourcePng: string, destPath: string, mode
 
   const heifEnc = GLib.find_program_in_path('heif-enc');
   if (!heifEnc)
-    throw new Error('Se requiere «libheif» (heif-enc) para exportar en HEIC / AVIF');
+    throw new Error(_('libheif (heif-enc) is required to export HEIC / AVIF'));
 
   const outFile = Gio.File.new_for_path(finalPath);
   const parent = outFile.get_parent();
@@ -49,7 +50,7 @@ export function convertExportColorMode(sourcePng: string, destPath: string, mode
   const proc = Gio.Subprocess.new(args, Gio.SubprocessFlags.STDERR_PIPE);
   const [, , stderr] = proc.communicate_utf8(null, null);
   if (!proc.get_successful())
-    throw new Error(`heif-enc falló al exportar ${mode}: ${(stderr || '').trim()}`);
+    throw new Error(fmt(_('heif-enc could not export the image: {details}'), { details: (stderr || '').trim() }));
 
   return finalPath;
 }

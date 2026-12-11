@@ -5,6 +5,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 import { deleteFileQuietly, installUiCss } from '../helpers';
 import { loadImageSurface } from '../editor/render';
 import { OcrResult, runOcrAsync } from './engine';
+import { _, fmt } from '../../shared/i18n';
 
 export interface OcrWindowOptions {
   imagePath: string;
@@ -39,11 +40,11 @@ export function runOcrApp(opts: OcrWindowOptions): number {
     const toolbarView = new Adw.ToolbarView();
     const header = new Adw.HeaderBar();
 
-    const statusLabel = new Gtk.Label({ label: 'Analizando texto (OCR)…' });
+    const statusLabel = new Gtk.Label({ label: _('Analyzing text (OCR)…') });
     statusLabel.add_css_class('dim-label');
     header.pack_start(statusLabel);
 
-    const copyBtn = new Gtk.Button({ label: 'Copiar todo', tooltip_text: 'Copiar texto extraído (Ctrl+C)' });
+    const copyBtn = new Gtk.Button({ label: _('Copy all'), tooltip_text: _('Copy the extracted text (Ctrl+C)') });
     copyBtn.add_css_class('suggested-action');
     header.pack_end(copyBtn);
     toolbarView.add_top_bar(header);
@@ -96,7 +97,7 @@ export function runOcrApp(opts: OcrWindowOptions): number {
       );
       if (hit) {
         Gdk.Display.get_default()?.get_clipboard().set(hit.text);
-        notifyToast(`Copiado: "${hit.text}"`);
+        notifyToast(fmt(_('Copied: {text}'), { text: hit.text }));
       }
     });
     canvas.add_controller(click);
@@ -110,7 +111,7 @@ export function runOcrApp(opts: OcrWindowOptions): number {
       left_margin: 12,
       right_margin: 12,
     });
-    textView.get_buffer().set_text('Analizando imagen…', -1);
+    textView.get_buffer().set_text(_('Analyzing image…'), -1);
     const scroller = new Gtk.ScrolledWindow({ child: textView, min_content_width: 320 });
     paned.set_end_child(scroller);
 
@@ -118,7 +119,7 @@ export function runOcrApp(opts: OcrWindowOptions): number {
       const buf = textView.get_buffer();
       const text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), false);
       Gdk.Display.get_default()?.get_clipboard().set(text);
-      notifyToast('Texto copiado al portapapeles');
+      notifyToast(_('Text copied to the clipboard'));
     };
     copyBtn.connect('clicked', copyAll);
 
@@ -151,15 +152,20 @@ export function runOcrApp(opts: OcrWindowOptions): number {
           return;
         result = res;
         statusLabel.set_label(
-          `${res.engine} · ${res.latencyMs} ms · ${res.words.length} palabras${res.cached ? ' (caché)' : ''}`,
+          fmt(
+            res.cached
+              ? _('{engine} · {ms} ms · {count} words (cached)')
+              : _('{engine} · {ms} ms · {count} words'),
+            { engine: res.engine, ms: res.latencyMs, count: res.words.length },
+          ),
         );
-        textView.get_buffer().set_text(res.text || '(No se detectó texto)', -1);
+        textView.get_buffer().set_text(res.text || _('(No text found)'), -1);
         canvas.queue_draw();
       })
       .catch(err => {
         if (closed)
           return;
-        statusLabel.set_label('Error OCR');
+        statusLabel.set_label(_('OCR error'));
         textView.get_buffer().set_text(`Error: ${err instanceof Error ? err.message : String(err)}`, -1);
       });
   });

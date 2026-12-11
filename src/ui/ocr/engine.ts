@@ -2,7 +2,8 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Soup from 'gi://Soup?version=3.0';
 import { atomicWriteBytes } from '../../shared/core';
-import { loadOcrApiKeySecret, storeOcrApiKeySecret } from '../../shared/secrets';
+import { _, fmt } from '../../shared/i18n';
+import { loadOcrApiKey } from '../../shared/secrets';
 
 export type OcrBackend = 'tesseract' | 'http';
 
@@ -65,14 +66,8 @@ export function loadOcrConfig(): OcrConfig {
 
     const settings = new Gio.Settings({ settings_schema: schema });
     const backend = settings.get_string('ocr-backend') === 'http' ? 'http' : 'tesseract';
-    let apiKey = loadOcrApiKeySecret() ?? '';
-    const legacyKey = (settings.get_string('ocr-api-key') || '').trim();
-    if (!apiKey && legacyKey) {
-      apiKey = legacyKey;
-      // Migrate legacy plaintext dconf key into libsecret keyring
-      if (storeOcrApiKeySecret(legacyKey))
-        settings.set_string('ocr-api-key', '');
-    }
+    // Looking up the key may prompt to unlock the keyring, so leave it alone for local OCR
+    const apiKey = backend === 'http' ? loadOcrApiKey(settings) : '';
     let useCache = true;
     try {
       useCache = settings.get_boolean('ocr-cache-enabled');
@@ -143,7 +138,7 @@ function runTesseract(
 ): { text: string; words: OcrWord[]; usedLangs: string } {
   const bin = findTesseract();
   if (!bin)
-    throw new Error('Tesseract no está instalado (instala "tesseract" con brew o configura una API OCR en Preferencias)');
+    throw new Error(_('Tesseract is not installed (install "tesseract" or set up an OCR API in Preferences)'));
 
   const proc = Gio.Subprocess.new(
     [bin, imagePath, 'stdout', '-l', langs, '--psm', '3', 'tsv'],
@@ -154,7 +149,7 @@ function runTesseract(
     // Fallback to English if requested language pack (e.g. spa) is missing
     if (langs !== 'eng')
       return runTesseract(imagePath, 'eng');
-    throw new Error(`Tesseract falló: ${(stderr || '').trim()}`);
+    throw new Error(fmt(_('Tesseract failed: {details}'), { details: (stderr || '').trim() }));
   }
   return { ...parseTesseractTsv(stdout || ''), usedLangs: langs };
 }
@@ -163,11 +158,11 @@ const MAX_OCR_CACHE_ENTRIES = 200;
 
 function buildHttpOcrRequest(imagePath: string, cfg: OcrConfig): { session: any; msg: any } {
   if (!cfg.apiUrl.trim())
-    throw new Error('Configura "ocr-api-url" en Preferencias de SoleraCapture para usar OCR por API');
+    throw new Error(_('Set the OCR API URL in SoleraCapture Preferences to use OCR through an API'));
 
   const [ok, rawBytes] = Gio.File.new_for_path(imagePath).load_contents(null);
   if (!ok)
-    throw new Error(`No se pudo leer la imagen: ${imagePath}`);
+    throw new Error(fmt(_('Could not read the image: {path}'), { path: imagePath }));
 
   const b64 = GLib.base64_encode(rawBytes);
   const session = new Soup.Session({ timeout: 30 });
@@ -195,7 +190,7 @@ function buildHttpOcrRequest(imagePath: string, cfg: OcrConfig): { session: any;
 
 function parseHttpOcrResponse(status: number, body: string): { text: string; words: OcrWord[] } {
   if (status < 200 || status >= 300)
-    throw new Error(`API OCR devolvió HTTP ${status}: ${body.slice(0, 180)}`);
+    throw new Error(fmt(_('The OCR API returned HTTP {status}: {details}'), { status, details: body.slice(0, 180) }));
 
   const data = JSON.parse(body);
   // Support both OpenAI-compatible Vision responses and custom { text, words } OCR services
@@ -234,7 +229,7 @@ function runHttpOcrAsync(imagePath: string, cfg: OcrConfig): Promise<{ text: str
 function computeCacheKey(imagePath: string, cfg: OcrConfig): string {
   const [ok, rawBytes] = Gio.File.new_for_path(imagePath).load_contents(null);
   if (!ok)
-    throw new Error(`No se pudo leer la imagen: ${imagePath}`);
+    throw new Error(fmt(_('Could not read the image: {path}'), { path: imagePath }));
   const imgHash = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, GLib.Bytes.new(rawBytes));
   const tag = `${cfg.backend}:${cfg.langs}:${cfg.apiUrl}:${cfg.apiModel}:${imgHash}`;
   return GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, tag, -1);
@@ -411,7 +406,7 @@ export function runOcrAsync(imagePath: string, config?: Partial<OcrConfig>): Pro
     new Promise((resolve, reject) => {
       const bin = findTesseract();
       if (!bin) {
-        reject(new Error('Tesseract no está instalado (instala "tesseract" o configura API HTTP)'));
+        reject(new Error(_('Tesseract is not installed (install "tesseract" or set up an OCR API in Preferences)')));
         return;
       }
       const proc = Gio.Subprocess.new(
@@ -426,7 +421,7 @@ export function runOcrAsync(imagePath: string, config?: Partial<OcrConfig>): Pro
               execTesseractAsync('eng').then(resolve, reject);
               return;
             }
-            reject(new Error(`Tesseract falló: ${(stderr || '').trim()}`));
+            reject(new Error(fmt(_('Tesseract failed: {details}'), { details: (stderr || '').trim() })));
             return;
           }
           resolve(finish(parseTesseractTsv(stdout || ''), langs));

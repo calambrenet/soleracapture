@@ -36,6 +36,7 @@ makedepends=(
   'esbuild'
   'typescript'
   'glib2'
+  'gettext'
 )
 source=("$pkgname-$pkgver.tar.gz::https://github.com/calambrenet/soleracapture/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
@@ -47,7 +48,7 @@ build() {
 
 check() {
   cd "$srcdir/$pkgname-$pkgver"
-  gjs -m dist/tests/core.test.js
+  ./scripts/test.sh
 }
 
 package() {

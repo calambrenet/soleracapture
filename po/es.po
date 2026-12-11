@@ -1,0 +1,996 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: soleracapture\n"
+"Report-Msgid-Bugs-To: \n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: src/cli/soleracapture-ocr.ts
+msgid ""
+"Usage: soleracapture-ocr <command|image.png> [options]\n"
+"  <image.png>           Extract text from an image (--json for boxes and latency)\n"
+"  --region              Capture an interactive region and extract its text\n"
+"  probe [image.png]     Try the configured OCR engine (latency and boxes)\n"
+"  cache show            Show statistics of the local OCR cache\n"
+"  cache clear           Empty the local OCR cache\n"
+"  -h, --help            Show this help"
+msgstr ""
+"Uso: soleracapture-ocr <comando|imagen.png> [opciones]\n"
+"  <imagen.png>          Extrae texto de una imagen (--json para cajas y latencia)\n"
+"  --region              Captura una región interactiva y extrae su texto\n"
+"  probe [imagen.png]    Prueba el motor OCR configurado (latencia y cajas)\n"
+"  cache show            Muestra estadísticas de la caché local de OCR\n"
+"  cache clear           Vacía la caché local de OCR\n"
+"  -h, --help            Muestra esta ayuda"
+
+#: src/cli/soleracapture-ocr.ts src/extension/prefs.ts
+msgid "Cache cleared ({count} files deleted)."
+msgstr "Caché vaciada ({count} archivos eliminados)."
+
+#: src/cli/soleracapture-ocr.ts
+msgid ""
+"Folder: {dir}\n"
+"Entries: {count}\n"
+"Size: {bytes} bytes"
+msgstr ""
+"Directorio: {dir}\n"
+"Entradas: {count}\n"
+"Tamaño: {bytes} bytes"
+
+#: src/cli/soleracapture-record.ts
+msgid ""
+"Usage: soleracapture-record [options]\n"
+"  -s, --screen             Record the full screen (asks if there are several, default)\n"
+"  -r, --region             Select an interactive region\n"
+"  -w, --window <id>        Record a window by ID (see soleracapture-shot -l)\n"
+"  -f, --format <fmt>       mp4 | webm | mkv | gif | webp | apng (default: mp4)\n"
+"      --fps <n>            Frames per second (default: 30)\n"
+"  -d, --duration <sec>     Maximum duration in seconds (stops by itself)\n"
+"      --audio              Record desktop audio\n"
+"      --mic                Record the microphone\n"
+"      --mic-device <id>    Use a specific microphone (Pulse/PipeWire)\n"
+"      --cursor             Include the pointer (default)\n"
+"      --no-cursor          Hide the pointer in the recording\n"
+"      --show-clicks        Show mouse click animation (default)\n"
+"      --no-show-clicks     Do not show mouse click animation\n"
+"      --autostart          Start recording at once, without the setup bar\n"
+"  -o, --output <path>      Output file\n"
+"  -h, --help               Show this help"
+msgstr ""
+"Uso: soleracapture-record [opciones]\n"
+"  -s, --screen             Graba pantalla completa (selector si hay varias, por defecto)\n"
+"  -r, --region             Selecciona región interactiva\n"
+"  -w, --window <id>        Graba una ventana por ID (usa soleracapture-shot -l)\n"
+"  -f, --format <fmt>       mp4 | webm | mkv | gif | webp | apng (defecto: mp4)\n"
+"      --fps <n>            Fotogramas por segundo (defecto: 30)\n"
+"  -d, --duration <seg>     Duración máxima en segundos (auto-detiene)\n"
+"      --audio              Graba audio del escritorio\n"
+"      --mic                Graba micrófono\n"
+"      --mic-device <id>    Dispositivo de micrófono específico (Pulse/PipeWire)\n"
+"      --cursor             Incluye el cursor (activo por defecto)\n"
+"      --no-cursor          Oculta el cursor en la grabación\n"
+"      --show-clicks        Muestra animación de clics de ratón (activo por defecto)\n"
+"      --no-show-clicks     Desactiva la animación de clics de ratón\n"
+"      --autostart          Empieza a grabar al instante sin barra de ajuste previa\n"
+"  -o, --output <ruta>      Archivo de salida\n"
+"  -h, --help               Muestra esta ayuda"
+
+#: src/cli/soleracapture-record.ts
+msgid "Unsupported format: {format}"
+msgstr "Formato no soportado: {format}"
+
+#: src/cli/soleracapture-record.ts src/shared/core.ts
+msgid "Unknown option: {option}"
+msgstr "Opción desconocida: {option}"
+
+#: src/cli/soleracapture-record.ts
+msgid "--window needs a window ID (see soleracapture-shot --list-windows)"
+msgstr "--window requiere un ID de ventana (usa soleracapture-shot --list-windows)"
+
+#: src/cli/soleracapture-shot.ts
+msgid ""
+"Usage: soleracapture-shot [options]\n"
+"  -r, --region          Interactive region capture (default)\n"
+"  -s, --screen          Capture the full screen directly\n"
+"  -w, --window [id]     Capture a window (interactive or by ID, even if covered)\n"
+"  -l, --list-windows    List capturable windows as JSON\n"
+"  -c, --color           Interactive color picker (#HEX)\n"
+"  -p, --pin             Pin the capture to the screen as a floating card\n"
+"  -e, --editor          Open the capture in the annotation editor\n"
+"      --cursor          Include the mouse pointer\n"
+"      --stdout          Write the PNG to stdout (for pipelines)\n"
+"  -o, --output <path>   Save the PNG to the given path\n"
+"  -h, --help            Show this help"
+msgstr ""
+"Uso: soleracapture-shot [opciones]\n"
+"  -r, --region          Captura interactiva de región (por defecto)\n"
+"  -s, --screen          Captura directa de pantalla completa\n"
+"  -w, --window [id]     Captura ventana (interactivo o por ID, incluso ocluida)\n"
+"  -l, --list-windows    Lista ventanas capturables en JSON\n"
+"  -c, --color           Selector interactivo de color (#HEX)\n"
+"  -p, --pin             Fija la captura en pantalla como tarjeta flotante (Pin)\n"
+"  -e, --editor          Abre la captura directamente en el editor de anotaciones\n"
+"      --cursor          Incluir cursor del ratón\n"
+"      --stdout          Escribe el PNG resultante por stdout (para pipelines)\n"
+"  -o, --output <ruta>   Guarda el PNG en la ruta indicada\n"
+"  -h, --help            Muestra esta ayuda"
+
+#: src/cli/soleracapture-shot.ts src/ui/ocr/engine.ts
+msgid "Could not read the image: {path}"
+msgstr "No se pudo leer la imagen: {path}"
+
+#: src/extension/compositorCapture.ts src/ui/recorder/recordBar.ts
+msgid "Monitor {number}"
+msgstr "Monitor {number}"
+
+#: src/extension/compositorCapture.ts
+msgid "Window {id}"
+msgstr "Ventana {id}"
+
+#: src/extension/compositorCapture.ts
+msgid "Could not get the window contents"
+msgstr "No se pudo obtener la textura de la ventana"
+
+#: src/extension/compositorCapture.ts
+msgid "Open"
+msgstr "Abrir"
+
+#: src/extension/compositorCapture.ts
+msgid "Could not save the capture: {error}"
+msgstr "No se pudo guardar la captura: {error}"
+
+#: src/extension/compositorCapture.ts
+msgid "Saved ({file}) and copied to the clipboard"
+msgstr "Guardada ({file}) y copiada al portapapeles"
+
+#: src/extension/compositorCapture.ts
+msgid "Capture saved: {file}"
+msgstr "Captura guardada: {file}"
+
+#: src/extension/compositorCapture.ts
+msgid "Capture copied to the clipboard"
+msgstr "Captura copiada al portapapeles"
+
+#: src/extension/dbusService.ts
+msgid "Another program took a screenshot through D-Bus"
+msgstr "Otro programa ha hecho una captura de pantalla por D-Bus"
+
+#: src/extension/dbusService.ts
+msgid "Another program captured a window through D-Bus"
+msgstr "Otro programa ha capturado una ventana por D-Bus"
+
+#: src/extension/extension.ts
+msgid "Capture failed: {error}"
+msgstr "La captura ha fallado: {error}"
+
+#: src/extension/extension.ts
+msgid "There is no window with ID {id}"
+msgstr "No se encontró la ventana con ID {id}"
+
+#: src/extension/extension.ts
+msgid "soleracapture-ui was not found in PATH"
+msgstr "No se encontró soleracapture-ui en el PATH"
+
+#: src/extension/extension.ts
+msgid "Color {hex} copied to the clipboard"
+msgstr "Color {hex} copiado al portapapeles"
+
+#: src/extension/panelIndicator.ts
+msgid "Stop and save recording"
+msgstr "Detener y guardar grabación"
+
+#: src/extension/panelIndicator.ts
+msgid "Pause recording"
+msgstr "Pausar grabación"
+
+#: src/extension/panelIndicator.ts
+msgid "Cancel and discard recording"
+msgstr "Cancelar y descartar grabación"
+
+#: src/extension/panelIndicator.ts src/extension/prefs.ts
+msgid "Capture region"
+msgstr "Capturar región"
+
+#: src/extension/panelIndicator.ts
+msgid "Capture window / covered"
+msgstr "Capturar ventana / ocluidas"
+
+#: src/extension/panelIndicator.ts src/extension/prefs.ts
+msgid "Capture full screen"
+msgstr "Capturar pantalla completa"
+
+#: src/extension/panelIndicator.ts src/extension/prefs.ts
+msgid "Scrolling capture"
+msgstr "Captura con scroll"
+
+#: src/extension/panelIndicator.ts
+msgid "Record screen / video"
+msgstr "Grabar pantalla / vídeo"
+
+#: src/extension/panelIndicator.ts src/extension/prefs.ts
+#: src/ui/editor/editorWindow.ts
+msgid "Extract text (OCR)"
+msgstr "Extraer texto (OCR)"
+
+#: src/extension/panelIndicator.ts src/extension/prefs.ts
+msgid "Color picker"
+msgstr "Selector de color"
+
+#: src/extension/panelIndicator.ts
+msgid "Open screenshots folder"
+msgstr "Abrir carpeta de capturas"
+
+#: src/extension/panelIndicator.ts
+msgid "Preferences…"
+msgstr "Preferencias…"
+
+#: src/extension/panelIndicator.ts
+msgid "Resume recording"
+msgstr "Reanudar grabación"
+
+#: src/extension/prefs.ts
+msgid "External HTTP / Vision API"
+msgstr "API HTTP / Vision externa"
+
+#: src/extension/prefs.ts
+msgid "Animated GIF"
+msgstr "GIF animado"
+
+#: src/extension/prefs.ts
+msgid "Animated WebP"
+msgstr "WebP animado"
+
+#: src/extension/prefs.ts
+msgid "Animated APNG"
+msgstr "APNG animado"
+
+#: src/extension/prefs.ts
+msgid "Capture window"
+msgstr "Capturar ventana"
+
+#: src/extension/prefs.ts
+msgid "Record / stop screen"
+msgstr "Grabar / detener pantalla"
+
+#: src/extension/prefs.ts
+msgid "Shortcut: {action}"
+msgstr "Atajo: {action}"
+
+#: src/extension/prefs.ts
+msgid "Press the new key combination for \"{action}\"."
+msgstr "Pulsa la nueva combinación de teclas para «{action}»."
+
+#: src/extension/prefs.ts
+msgid "Esc to cancel · Backspace to disable the shortcut"
+msgstr "Esc para cancelar · Retroceso para desactivar el atajo"
+
+#: src/extension/prefs.ts
+msgid "Capture and saving"
+msgstr "Captura y guardado"
+
+#: src/extension/prefs.ts
+msgid "Save folder (empty = Pictures/Screenshots)"
+msgstr "Carpeta de guardado (vacío = Imágenes/Screenshots)"
+
+#: src/extension/prefs.ts
+msgid "File name template (%Y %m %d %H %M %S)"
+msgstr "Plantilla de nombre (%Y %m %d %H %M %S)"
+
+#: src/extension/prefs.ts
+msgid "Copy to the clipboard automatically"
+msgstr "Copiar automáticamente al portapapeles"
+
+#: src/extension/prefs.ts
+msgid "Save a PNG file automatically"
+msgstr "Guardar archivo PNG automáticamente"
+
+#: src/extension/prefs.ts
+msgid "Show a floating thumbnail after capturing"
+msgstr "Mostrar miniatura flotante tras capturar"
+
+#: src/extension/prefs.ts
+msgid "Include the mouse pointer in screenshots"
+msgstr "Incluir cursor del ratón en capturas de imagen"
+
+#: src/extension/prefs.ts
+msgid "Close the thumbnail after (seconds, 0 = manually)"
+msgstr "Auto-cierre de miniatura (segundos, 0 = manual)"
+
+#: src/extension/prefs.ts
+msgid "OCR (text recognition)"
+msgstr "OCR (Reconocimiento de texto)"
+
+#: src/extension/prefs.ts
+msgid "Offline Tesseract by default, or an OpenAI Vision compatible HTTP endpoint."
+msgstr "Tesseract offline por defecto, o endpoint compatible con OpenAI Vision / HTTP."
+
+#: src/extension/prefs.ts
+msgid "Local Tesseract available"
+msgstr "Tesseract local disponible"
+
+#: src/extension/prefs.ts
+msgid "Local Tesseract is not installed"
+msgstr "Tesseract local no está instalado"
+
+#: src/extension/prefs.ts
+msgid "Install \"tesseract\" or switch the OCR engine to the external API."
+msgstr "Instala «tesseract» (p. ej. brew install tesseract) o cambia el motor OCR a «API HTTP»."
+
+#: src/extension/prefs.ts
+msgid "OCR engine"
+msgstr "Motor OCR"
+
+#: src/extension/prefs.ts
+msgid "Tesseract languages (e.g. spa+eng)"
+msgstr "Idiomas Tesseract (ej. spa+eng)"
+
+#: src/extension/prefs.ts
+msgid "External OCR API URL"
+msgstr "URL API OCR externa (si motor = HTTP)"
+
+#: src/extension/prefs.ts
+msgid "External OCR API key (stored in the keyring)"
+msgstr "API Key OCR externa (almacenada en el depósito de claves)"
+
+#: src/extension/prefs.ts
+msgid "API key saved to the keyring"
+msgstr "API Key guardada en el depósito de claves"
+
+#: src/extension/prefs.ts
+msgid "Could not save the API key to the keyring"
+msgstr "No se pudo guardar la API Key en el depósito de claves"
+
+#: src/extension/prefs.ts
+msgid "OCR API model (e.g. gpt-4o-mini)"
+msgstr "Modelo API OCR (ej. gpt-4o-mini)"
+
+#: src/extension/prefs.ts
+msgid "Keep a local cache of OCR results"
+msgstr "Guardar caché local de resultados OCR"
+
+#: src/extension/prefs.ts
+msgid "Turn it off if you extract text from confidential documents."
+msgstr "Desactívalo si extraes texto de documentos confidenciales."
+
+#: src/extension/prefs.ts
+msgid "Local OCR cache"
+msgstr "Caché local de OCR"
+
+#: src/extension/prefs.ts
+msgid "Deletes the extracted text stored on disk."
+msgstr "Elimina los textos extraídos guardados en disco."
+
+#: src/extension/prefs.ts
+msgid "Clear cache"
+msgstr "Vaciar caché"
+
+#: src/extension/prefs.ts
+msgid "Screen recording and animations"
+msgstr "Grabación de pantalla y animaciones"
+
+#: src/extension/prefs.ts
+msgid "Uses PipeWire + GStreamer (MP4, WebM, MKV) and ffmpeg (GIF, WebP, APNG)."
+msgstr "Usa PipeWire + GStreamer (MP4, WebM, MKV) y ffmpeg (GIF, WebP, APNG)."
+
+#: src/extension/prefs.ts
+msgid "Default format"
+msgstr "Formato por defecto"
+
+#: src/extension/prefs.ts
+msgid "Default FPS"
+msgstr "FPS por defecto"
+
+#: src/extension/prefs.ts
+msgid "Record desktop audio by default"
+msgstr "Grabar audio del escritorio por defecto"
+
+#: src/extension/prefs.ts
+msgid "Record the microphone by default"
+msgstr "Grabar micrófono por defecto"
+
+#: src/extension/prefs.ts
+msgid "Show mouse click animation by default"
+msgstr "Mostrar animación de clics de ratón por defecto"
+
+#: src/extension/prefs.ts
+msgid "Highlights each click with concentric circles while recording (can also be set when starting)."
+msgstr "Resalta cada clic con circunferencias concéntricas durante la grabación (también ajustable al iniciar)."
+
+#: src/extension/prefs.ts
+msgid "Keyboard shortcuts"
+msgstr "Atajos de teclado"
+
+#: src/extension/prefs.ts
+msgid "Click \"Change\" to assign a new combination."
+msgstr "Haz clic en «Cambiar» para asignar una combinación nueva."
+
+#: src/extension/prefs.ts
+msgid "Disabled"
+msgstr "Desactivado"
+
+#: src/extension/prefs.ts
+msgid "Change"
+msgstr "Cambiar"
+
+#: src/extension/prefs.ts
+msgid "Restore the default shortcut"
+msgstr "Restaurar atajo por defecto"
+
+#: src/extension/prefs.ts
+msgid "GNOME integration"
+msgstr "Integración con GNOME"
+
+#: src/extension/prefs.ts
+msgid "Replace GNOME's own shortcuts (Print Screen)"
+msgstr "Reemplazar atajos nativos de GNOME (Impr Pant)"
+
+#: src/extension/prefs.ts
+msgid "The original shortcuts are restored when the extension is disabled."
+msgstr "Restaura automáticamente los atajos originales si desactivas la extensión."
+
+#: src/extension/scrollCapture.ts
+msgid "Finish"
+msgstr "Finalizar"
+
+#: src/extension/scrollCapture.ts src/ui/recorder/recordBar.ts
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: src/extension/scrollCapture.ts
+msgid "Scrolling capture · Move the pointer here to finish"
+msgstr "Captura con scroll · Lleva el puntero aquí para terminar"
+
+#: src/extension/scrollCapture.ts
+msgid "Scrolling capture · Frame limit reached ({count})"
+msgstr "Captura con scroll · Límite de fotogramas alcanzado ({count})"
+
+#: src/extension/scrollCapture.ts
+msgid "Scrolling capture · {count} frames · Scroll the content"
+msgstr "Captura con scroll · {count} fotogramas · Desplaza el contenido"
+
+#: src/extension/selectionOverlay.ts src/ui/recorder/recordBar.ts
+msgid "Primary"
+msgstr "Principal"
+
+#: src/extension/selectionOverlay.ts
+msgid " · Tab/1-{last}: switch"
+msgstr " · Tab/1-{last}: cambiar"
+
+#: src/extension/selectionOverlay.ts
+msgid "{monitor} · Click/Enter: capture{switchHint} · A: all · Esc: cancel"
+msgstr "{monitor} · Clic/Enter: capturar{switchHint} · A: todas · Esc: cancelar"
+
+#: src/extension/selectionOverlay.ts
+msgid "Click/Enter: capture screen · Esc: cancel"
+msgstr "Clic/Enter: capturar pantalla · Esc: cancelar"
+
+#: src/extension/selectionOverlay.ts
+msgid "Click to capture"
+msgstr "Clic para capturar"
+
+#: src/extension/selectionOverlay.ts
+msgid "Drag to capture · Tab: windows · Esc: cancel"
+msgstr "Arrastra para capturar · Tab: ventanas · Esc: cancelar"
+
+#: src/extension/selectionOverlay.ts
+msgid "Covered"
+msgstr "Ocluida"
+
+#: src/extension/selectionOverlay.ts
+msgid "Window ({current}/{total}): {title} · Tab: switch · Click/Enter: capture"
+msgstr "Ventana ({current}/{total}): {title} · Tab: cambiar · Clic/Enter: capturar"
+
+#: src/extension/selectionOverlay.ts
+msgid "No windows available · Esc: cancel"
+msgstr "No hay ventanas disponibles · Esc: cancelar"
+
+#: src/extension/selectionOverlay.ts
+msgid "Color picker: {hex} · Click/Enter: copy · Esc: cancel"
+msgstr "Selector de color: {hex} · Clic/Enter: copiar · Esc: cancelar"
+
+#: src/shared/core.ts
+msgid "--output needs a destination path"
+msgstr "--output requiere una ruta de destino"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Select / Move (V)"
+msgstr "Seleccionar / Mover (V)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Rectangle (R)"
+msgstr "Rectángulo (R)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Filled rectangle (Shift+D)"
+msgstr "Rectángulo relleno (Shift+D)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Ellipse (E)"
+msgstr "Elipse (E)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Arrow (A)"
+msgstr "Flecha (A)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Line (W)"
+msgstr "Línea (W)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Freehand pen (D)"
+msgstr "Lápiz libre (D)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Highlighter (H)"
+msgstr "Subrayador (H)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Text (T)"
+msgstr "Texto (T)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Number counter (B)"
+msgstr "Contador numérico (B)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Mosaic / Blur (G)"
+msgstr "Mosaico / Blur (G)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Spotlight (Shift+B)"
+msgstr "Foco / Spotlight (Shift+B)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Crop (C)"
+msgstr "Recortar (C)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Custom color"
+msgstr "Color personalizado"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Stroke width"
+msgstr "Grosor de trazo"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Toggle pixelated mosaic / soft blur (G tool)"
+msgstr "Alternar Mosaico pixelado / Blur suave (herramienta G)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Undo (Ctrl+Z)"
+msgstr "Deshacer (Ctrl+Z)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Redo (Ctrl+Shift+Z)"
+msgstr "Rehacer (Ctrl+Shift+Z)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "No watermark"
+msgstr "Sin marca de agua"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Preset: Activate Solera"
+msgstr "Preset: Activar Solera"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Preset: Date and time"
+msgstr "Preset: Fecha y hora"
+
+#: src/ui/editor/editorWindow.ts
+msgid "PNG / JPG image…"
+msgstr "Imagen PNG / JPG…"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Choose a watermark image"
+msgstr "Elegir imagen de marca de agua"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Watermark"
+msgstr "Marca de agua"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Export format (PNG / HEIC / AVIF)"
+msgstr "Formato de exportación (PNG / HEIC / AVIF)"
+
+#: src/ui/editor/editorWindow.ts src/ui/pin.ts
+msgid "Copy (Ctrl+C)"
+msgstr "Copiar (Ctrl+C)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Pin the edited image"
+msgstr "Fijar editada (Pin)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Save"
+msgstr "Guardar"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Save (Ctrl+S)"
+msgstr "Guardar (Ctrl+S)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Text + Enter…"
+msgstr "Texto + Enter…"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Edited image copied to the clipboard"
+msgstr "Imagen editada copiada al portapapeles"
+
+#: src/ui/editor/editorWindow.ts src/ui/pin.ts
+msgid "Saved: {file}"
+msgstr "Guardado: {file}"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Image saved: {file}"
+msgstr "Imagen guardada: {file}"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Pinned to screen"
+msgstr "Fijado en pantalla (Pin)"
+
+#: src/ui/editor/render.ts
+msgid "Activate Solera Linux"
+msgstr "Activar Solera Linux"
+
+#: src/ui/editor/render.ts
+msgid "Go to Settings to activate Solera."
+msgstr "Ve a Configuración para activar Solera."
+
+#: src/ui/hdr/export.ts
+msgid "libheif (heif-enc) is required to export HEIC / AVIF"
+msgstr "Se requiere «libheif» (heif-enc) para exportar en HEIC / AVIF"
+
+#: src/ui/hdr/export.ts
+msgid "heif-enc could not export the image: {details}"
+msgstr "heif-enc no pudo exportar la imagen: {details}"
+
+#: src/ui/main.ts
+msgid ""
+"Usage: soleracapture-ui <mode> <path> [options]\n"
+"  --thumbnail <path>    Show the floating thumbnail after a capture\n"
+"  --editor <path>       Open the annotation and watermark editor\n"
+"  --pin <path>          Pin the image as a floating window, always on top\n"
+"  --ocr <path>          Extract text from the image (Tesseract / external API)\n"
+"  --stitch <dir>        Join scrolling capture frames into one long PNG\n"
+"  --record              Open the floating screen/audio recording bar\n"
+"  --output <path>       Output path for --stitch or --record\n"
+"  --timeout <sec>       Seconds before the thumbnail hides (default: 6)\n"
+"  --temp                Delete the temporary image on close"
+msgstr ""
+"Uso: soleracapture-ui <modo> <ruta> [opciones]\n"
+"  --thumbnail <ruta>    Muestra la miniatura flotante post-captura\n"
+"  --editor <ruta>       Abre el editor de anotaciones y marcas de agua\n"
+"  --pin <ruta>          Fija la imagen como ventana flotante siempre encima\n"
+"  --ocr <ruta>          Extrae texto de la imagen (Tesseract / API externa)\n"
+"  --stitch <dir>        Une fotogramas de captura con scroll en un PNG largo\n"
+"  --record              Abre la barra flotante de grabación de pantalla/audio\n"
+"  --output <ruta>       Ruta de salida para --stitch o --record\n"
+"  --timeout <seg>       Segundos antes de ocultar la miniatura (defecto: 6)\n"
+"  --temp                Elimina la imagen temporal al cerrar"
+
+#: src/ui/main.ts
+msgid "No frames were captured to stitch"
+msgstr "No se capturaron fotogramas para unir"
+
+#: src/ui/main.ts
+msgid "Scrolling capture saved ({file}) · {count} fast jumps could not be aligned"
+msgstr "Captura con scroll guardada ({file}) · No se pudieron alinear {count} saltos rápidos"
+
+#: src/ui/main.ts
+msgid "Scrolling capture saved: {file}"
+msgstr "Captura con scroll guardada: {file}"
+
+#: src/ui/ocr/engine.ts
+msgid "Tesseract is not installed (install \"tesseract\" or set up an OCR API in Preferences)"
+msgstr "Tesseract no está instalado (instala \"tesseract\" con brew o configura una API OCR en Preferencias)"
+
+#: src/ui/ocr/engine.ts
+msgid "Tesseract failed: {details}"
+msgstr "Tesseract falló: {details}"
+
+#: src/ui/ocr/engine.ts
+msgid "Set the OCR API URL in SoleraCapture Preferences to use OCR through an API"
+msgstr "Configura \"ocr-api-url\" en Preferencias de SoleraCapture para usar OCR por API"
+
+#: src/ui/ocr/engine.ts
+msgid "The OCR API returned HTTP {status}: {details}"
+msgstr "La API de OCR devolvió HTTP {status}: {details}"
+
+#: src/ui/ocr/liveText.ts src/ui/ocr/ocrWindow.ts
+msgid "Copied: {text}"
+msgstr "Copiado: {text}"
+
+#: src/ui/ocr/liveText.ts src/ui/ocr/ocrWindow.ts
+msgid "Analyzing text (OCR)…"
+msgstr "Analizando texto (OCR)…"
+
+#: src/ui/ocr/liveText.ts
+msgid "Text ready ({count} words) · Drag to copy"
+msgstr "Texto listo ({count} palabras) · Arrastra para copiar"
+
+#: src/ui/ocr/liveText.ts
+msgid "OCR text copied to the clipboard"
+msgstr "Texto OCR copiado al portapapeles"
+
+#: src/ui/ocr/liveText.ts
+msgid "No text was found in the image"
+msgstr "No se detectó texto en la imagen"
+
+#: src/ui/ocr/liveText.ts src/ui/ocr/ocrWindow.ts
+msgid "Text copied to the clipboard"
+msgstr "Texto copiado al portapapeles"
+
+#: src/ui/ocr/ocrWindow.ts
+msgid "Copy all"
+msgstr "Copiar todo"
+
+#: src/ui/ocr/ocrWindow.ts
+msgid "Copy the extracted text (Ctrl+C)"
+msgstr "Copiar texto extraído (Ctrl+C)"
+
+#: src/ui/ocr/ocrWindow.ts
+msgid "Analyzing image…"
+msgstr "Analizando imagen…"
+
+#: src/ui/ocr/ocrWindow.ts
+msgid "{engine} · {ms} ms · {count} words (cached)"
+msgstr "{engine} · {ms} ms · {count} palabras (caché)"
+
+#: src/ui/ocr/ocrWindow.ts
+msgid "{engine} · {ms} ms · {count} words"
+msgstr "{engine} · {ms} ms · {count} palabras"
+
+#: src/ui/ocr/ocrWindow.ts
+msgid "(No text found)"
+msgstr "(No se detectó texto)"
+
+#: src/ui/ocr/ocrWindow.ts
+msgid "OCR error"
+msgstr "Error OCR"
+
+#: src/ui/pin.ts
+msgid "Pin saved: {file}"
+msgstr "Pin guardado: {file}"
+
+#: src/ui/pin.ts
+msgid "Edit (E)"
+msgstr "Editar (E)"
+
+#: src/ui/pin.ts
+msgid "Select text on the image (Live Text / O)"
+msgstr "Seleccionar texto en la imagen (Live Text / O)"
+
+#: src/ui/pin.ts
+msgid "Copied"
+msgstr "Copiado"
+
+#: src/ui/pin.ts
+msgid "Size 100% (1)"
+msgstr "Tamaño 100% (1)"
+
+#: src/ui/pin.ts
+msgid "Save a copy (Ctrl+S)"
+msgstr "Guardar copia (Ctrl+S)"
+
+#: src/ui/pin.ts
+msgid "Close pin (Esc)"
+msgstr "Cerrar Pin (Esc)"
+
+#: src/ui/pin.ts
+msgid "Opacity {percent}%"
+msgstr "Opacidad {percent}%"
+
+#: src/ui/recorder/engine.ts
+msgid "ffmpeg is required to export GIF / WebP / APNG"
+msgstr "Se requiere ffmpeg para exportar GIF / WebP / APNG"
+
+#: src/ui/recorder/engine.ts
+msgid "ffmpeg could not export {format} (original kept at {path}): {details}"
+msgstr "ffmpeg no pudo exportar {format} (original conservado en {path}): {details}"
+
+#: src/ui/recorder/engine.ts
+msgid "PipeWire did not start the screen stream in time"
+msgstr "PipeWire no inició la captura de pantalla a tiempo"
+
+#: src/ui/recorder/engine.ts
+msgid "Timed out while finishing the recording (no data written)"
+msgstr "Tiempo de espera agotado al finalizar la grabación (sin datos escritos)"
+
+#: src/ui/recorder/engine.ts
+msgid "The recording produced an empty file"
+msgstr "La grabación generó un archivo vacío"
+
+#: src/ui/recorder/engine.ts
+msgid "{error} (partial file kept at {path})"
+msgstr "{error} (archivo parcial conservado en {path})"
+
+#: src/ui/recorder/engine.ts
+msgid "Finishing MP4…"
+msgstr "Finalizando MP4…"
+
+#: src/ui/recorder/engine.ts
+msgid "Converting to {format}…"
+msgstr "Convirtiendo a {format}…"
+
+#: src/ui/recorder/engine.ts
+msgid "The exported file is empty (original kept at {path})"
+msgstr "El archivo exportado quedó vacío (original conservado en {path})"
+
+#: src/ui/recorder/engine.ts
+msgid "GStreamer pipeline error"
+msgstr "Error en el pipeline de GStreamer"
+
+#: src/ui/recorder/finalize.ts
+msgid "ffmpeg is required to finish the MP4 (original kept at {path})"
+msgstr "Se requiere ffmpeg para finalizar el MP4 (original conservado en {path})"
+
+#: src/ui/recorder/finalize.ts
+msgid "ffmpeg could not finish the MP4 (original kept at {path}): {details}"
+msgstr "ffmpeg no pudo finalizar el MP4 (original conservado en {path}): {details}"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Primary display"
+msgstr "Pantalla principal"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Interrupted recording recovered: {file}"
+msgstr "Grabación interrumpida recuperada: {file}"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Interrupted recording kept as MKV: {file}"
+msgstr "Grabación interrumpida conservada como MKV: {file}"
+
+#: src/ui/recorder/recordBar.ts
+msgid "System microphone (default)"
+msgstr "Micrófono del sistema (predeterminado)"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Recording"
+msgstr "Grabación"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Record"
+msgstr "Grabar"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Screen"
+msgstr "Pantalla"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Region"
+msgstr "Región"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Window"
+msgstr "Ventana"
+
+#: src/ui/recorder/recordBar.ts
+msgid "What to record: full screen, region or window"
+msgstr "Qué grabar: pantalla completa, región o ventana"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Choose the screen to record"
+msgstr "Seleccionar pantalla a grabar"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Choose area…"
+msgstr "Elegir área…"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Select a region of the screen"
+msgstr "Seleccionar región de la pantalla"
+
+#: src/ui/recorder/recordBar.ts
+msgid "No windows"
+msgstr "Sin ventanas"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Choose the window to record"
+msgstr "Seleccionar ventana a grabar"
+
+#: src/ui/recorder/recordBar.ts
+msgid "No windows available"
+msgstr "Sin ventanas disponibles"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Output format"
+msgstr "Formato de salida"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Record desktop audio"
+msgstr "Grabar audio del escritorio"
+
+#: src/ui/recorder/recordBar.ts
+msgid "No microphone was found"
+msgstr "No se detectó ningún micrófono"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Record microphone"
+msgstr "Grabar micrófono"
+
+#: src/ui/recorder/recordBar.ts
+msgid "No microphone"
+msgstr "Sin micrófono"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Choose a microphone"
+msgstr "Seleccionar micrófono"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Clicks"
+msgstr "Clics"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Show mouse click animation in the recording"
+msgstr "Mostrar animación de clics de ratón en la grabación"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Start recording"
+msgstr "Iniciar grabación"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Pause / Resume"
+msgstr "Pausar / Reanudar"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Stop and save"
+msgstr "Detener y guardar"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Cancelling…"
+msgstr "Cancelando…"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Saving…"
+msgstr "Guardando…"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Recording saved: {file}"
+msgstr "Grabación guardada: {file}"
+
+#: src/ui/recorder/recordBar.ts
+msgid "SoleraCapture — Recording error"
+msgstr "SoleraCapture — Error al grabar"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Starting…"
+msgstr "Iniciando…"
+
+#: src/ui/stitcher/stitch.ts
+msgid "There are no frames to stitch"
+msgstr "No hay fotogramas para unir"
+
+#: src/ui/thumbnail.ts
+msgid "Drag to drop into another app"
+msgstr "Arrastra para soltar en otra app"
+
+#: src/ui/thumbnail.ts
+msgid "Edit and annotate"
+msgstr "Editar y anotar"
+
+#: src/ui/thumbnail.ts
+msgid "Select text directly on the image (Live Text / OCR)"
+msgstr "Seleccionar texto directamente sobre la imagen (Live Text / OCR)"
+
+#: src/ui/thumbnail.ts
+msgid "Copy to clipboard"
+msgstr "Copiar al portapapeles"
+
+#: src/ui/thumbnail.ts
+msgid "Pin to screen"
+msgstr "Fijar en pantalla (Pin)"
+
+#: src/ui/thumbnail.ts
+msgid "Open image"
+msgstr "Abrir imagen"
+
+#: src/ui/thumbnail.ts
+msgid "Move capture to trash"
+msgstr "Mover captura a la papelera"
+
+#: src/ui/thumbnail.ts
+msgid "Close (Esc)"
+msgstr "Cerrar (Esc)"

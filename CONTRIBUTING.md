@@ -12,7 +12,8 @@ Thanks for your interest in contributing. SoleraCapture is part of the
 
 ```bash
 ./scripts/build.sh             # typecheck + bundle
-gjs -m dist/tests/core.test.js # self checks
+./scripts/test.sh              # self checks
+./tests/shell/run.sh           # extension in a headless GNOME Shell
 ```
 
 Test your change before opening a PR. For anything touching the GNOME Shell

@@ -1,55 +1,40 @@
 import * as Gettext from 'gettext';
 import GLib from 'gi://GLib';
 
-export type Lang = 'es' | 'en';
+export const GETTEXT_DOMAIN = 'soleracapture';
+const EXTENSION_UUID = 'soleracapture@soleralinux.org';
 
-const GETTEXT_DOMAIN = 'soleracapture';
-
-const STRINGS: Record<string, { es: string; en: string }> = {
-  'capture.region': { es: 'Capturar región', en: 'Capture region' },
-  'capture.window': { es: 'Capturar ventana / ocluidas', en: 'Capture window / occluded' },
-  'capture.screen': { es: 'Capturar pantalla completa', en: 'Capture full screen' },
-  'capture.scroll': { es: 'Captura con scroll', en: 'Scrolling capture' },
-  'capture.record': { es: 'Grabar pantalla / vídeo', en: 'Record screen / video' },
-  'capture.ocr': { es: 'Extraer texto OCR', en: 'Extract text OCR' },
-  'capture.color': { es: 'Selector de color', en: 'Color picker' },
-  'menu.openDir': { es: 'Abrir carpeta de capturas', en: 'Open screenshots folder' },
-  'menu.prefs': { es: 'Preferencias…', en: 'Preferences…' },
-  'action.open': { es: 'Abrir', en: 'Open' },
-  'record.stop': { es: 'Detener y guardar grabación', en: 'Stop and save recording' },
-  'record.pause': { es: 'Pausar grabación', en: 'Pause recording' },
-  'record.resume': { es: 'Reanudar grabación', en: 'Resume recording' },
-  'record.cancel': { es: 'Cancelar y descartar grabación', en: 'Cancel and discard recording' },
-};
-
-export function detectLang(): Lang {
-  try {
-    const langs: string[] = GLib.get_language_names();
-    for (const l of langs) {
-      if (l.startsWith('es'))
-        return 'es';
-      if (l.startsWith('en'))
-        return 'en';
-    }
-  } catch {}
-  return 'es';
+/**
+ * Binds the catalog for the standalone UI processes. Inside gnome-shell and the
+ * preferences process, ExtensionBase already does this from "gettext-domain".
+ */
+export function bindUiTranslations(): void {
+  const candidates = [
+    GLib.build_filenamev([GLib.get_user_data_dir(), 'gnome-shell', 'extensions', EXTENSION_UUID, 'locale']),
+    ...GLib.get_system_data_dirs().map((dir: string) =>
+      GLib.build_filenamev([dir, 'gnome-shell', 'extensions', EXTENSION_UUID, 'locale']),
+    ),
+  ];
+  const localeDir = candidates.find(dir => GLib.file_test(dir, GLib.FileTest.IS_DIR));
+  if (localeDir)
+    Gettext.bindtextdomain(GETTEXT_DOMAIN, localeDir);
 }
 
-export function t(key: keyof typeof STRINGS, lang?: Lang): string {
-  const entry = STRINGS[key];
-  if (!entry)
-    return String(key);
+/** Translates an English source string. */
+export function _(msgid: string): string {
+  return Gettext.dgettext(GETTEXT_DOMAIN, msgid);
+}
 
-  // Use gettext catalog when installed and no explicit test language override is passed
-  if (!lang) {
-    try {
-      const translated = Gettext.dgettext(GETTEXT_DOMAIN, entry.en);
-      if (translated && translated !== entry.en)
-        return translated;
-    } catch {}
-  }
+/** Marks a string for extraction without translating it (module-level constants). */
+export function N_(msgid: string): string {
+  return msgid;
+}
 
-  return entry[lang ?? detectLang()];
+/** Replaces {name} placeholders in an already translated string. */
+export function fmt(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (whole, key: string) =>
+    key in values ? String(values[key]) : whole,
+  );
 }
 
 export function formatMenuLabel(base: string, accelLabel: string): string {

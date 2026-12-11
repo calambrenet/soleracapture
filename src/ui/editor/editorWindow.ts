@@ -10,6 +10,7 @@ import {
   resolveSavePath,
   rgbToHex,
 } from '../../shared/core';
+import { _, N_, fmt } from '../../shared/i18n';
 import {
   copyTextureToClipboard,
   deleteFileQuietly,
@@ -45,19 +46,19 @@ export interface EditorOptions {
 }
 
 const TOOL_BUTTONS: Array<{ id: ToolId; icon: string; tip: string }> = [
-  { id: 'select', icon: 'edit-select-symbolic', tip: 'Seleccionar / Mover (V)' },
-  { id: 'rect', icon: 'checkbox-symbolic', tip: 'Rectángulo (R)' },
-  { id: 'filled-rect', icon: 'media-playback-stop-symbolic', tip: 'Rectángulo relleno (Shift+D)' },
-  { id: 'ellipse', icon: 'radio-symbolic', tip: 'Elipse (E)' },
-  { id: 'arrow', icon: 'go-next-symbolic', tip: 'Flecha (A)' },
-  { id: 'line', icon: 'checkbox-mixed-symbolic', tip: 'Línea (W)' },
-  { id: 'pen', icon: 'document-edit-symbolic', tip: 'Lápiz libre (D)' },
-  { id: 'highlighter', icon: 'applications-graphics-symbolic', tip: 'Subrayador (H)' },
-  { id: 'text', icon: 'insert-text-symbolic', tip: 'Texto (T)' },
-  { id: 'counter', icon: 'view-list-ordered-symbolic', tip: 'Contador numérico (B)' },
-  { id: 'mosaic', icon: 'view-grid-symbolic', tip: 'Mosaico / Blur (G)' },
-  { id: 'spotlight', icon: 'display-brightness-symbolic', tip: 'Foco / Spotlight (Shift+B)' },
-  { id: 'crop', icon: 'edit-cut-symbolic', tip: 'Recortar (C)' },
+  { id: 'select', icon: 'edit-select-symbolic', tip: N_('Select / Move (V)') },
+  { id: 'rect', icon: 'checkbox-symbolic', tip: N_('Rectangle (R)') },
+  { id: 'filled-rect', icon: 'media-playback-stop-symbolic', tip: N_('Filled rectangle (Shift+D)') },
+  { id: 'ellipse', icon: 'radio-symbolic', tip: N_('Ellipse (E)') },
+  { id: 'arrow', icon: 'go-next-symbolic', tip: N_('Arrow (A)') },
+  { id: 'line', icon: 'checkbox-mixed-symbolic', tip: N_('Line (W)') },
+  { id: 'pen', icon: 'document-edit-symbolic', tip: N_('Freehand pen (D)') },
+  { id: 'highlighter', icon: 'applications-graphics-symbolic', tip: N_('Highlighter (H)') },
+  { id: 'text', icon: 'insert-text-symbolic', tip: N_('Text (T)') },
+  { id: 'counter', icon: 'view-list-ordered-symbolic', tip: N_('Number counter (B)') },
+  { id: 'mosaic', icon: 'view-grid-symbolic', tip: N_('Mosaic / Blur (G)') },
+  { id: 'spotlight', icon: 'display-brightness-symbolic', tip: N_('Spotlight (Shift+B)') },
+  { id: 'crop', icon: 'edit-cut-symbolic', tip: N_('Crop (C)') },
 ];
 
 const COLOR_PRESETS = ['#EF4444', '#F59E0B', '#22C55E', '#3B82F6', '#A855F7', '#FFFFFF', '#111827'];
@@ -88,7 +89,7 @@ function buildToolStrip(cb: ToolStripCallbacks): { box: any; toggles: Map<ToolId
   for (const def of TOOL_BUTTONS) {
     const btn = new Gtk.ToggleButton({
       icon_name: def.icon,
-      tooltip_text: def.tip,
+      tooltip_text: _(def.tip),
       active: def.id === cb.initialTool,
     });
     if (firstToggle)
@@ -106,7 +107,7 @@ function buildToolStrip(cb: ToolStripCallbacks): { box: any; toggles: Map<ToolId
   toolBar.append(new Gtk.Separator({ orientation: Gtk.Orientation.VERTICAL }));
 
   const colorDialog = new Gtk.ColorDialog();
-  const colorBtn = new Gtk.ColorDialogButton({ dialog: colorDialog, tooltip_text: 'Color personalizado' });
+  const colorBtn = new Gtk.ColorDialogButton({ dialog: colorDialog, tooltip_text: _('Custom color') });
   const initialRgba = new Gdk.RGBA();
   initialRgba.parse(cb.initialColor);
   colorBtn.set_rgba(initialRgba);
@@ -134,13 +135,13 @@ function buildToolStrip(cb: ToolStripCallbacks): { box: any; toggles: Map<ToolId
 
   const widthSpin = Gtk.SpinButton.new_with_range(1, 24, 1);
   widthSpin.set_value(cb.initialStrokeWidth);
-  widthSpin.set_tooltip_text('Grosor de trazo');
+  widthSpin.set_tooltip_text(_('Stroke width'));
   widthSpin.connect('value-changed', () => cb.onStrokeWidthChange(widthSpin.get_value_as_int()));
   toolBar.append(widthSpin);
 
   const blurToggle = new Gtk.ToggleButton({
     icon_name: 'view-conceal-symbolic',
-    tooltip_text: 'Alternar Mosaico pixelado / Blur suave (herramienta G)',
+    tooltip_text: _('Toggle pixelated mosaic / soft blur (G tool)'),
   });
   blurToggle.connect('toggled', () => cb.onBlurChange(blurToggle.active));
   toolBar.append(blurToggle);
@@ -196,8 +197,8 @@ export function runEditorApp(opts: EditorOptions): number {
     const header = new Adw.HeaderBar();
 
     // Left: Undo / Redo + Watermark menu
-    const undoBtn = new Gtk.Button({ icon_name: 'edit-undo-symbolic', tooltip_text: 'Deshacer (Ctrl+Z)' });
-    const redoBtn = new Gtk.Button({ icon_name: 'edit-redo-symbolic', tooltip_text: 'Rehacer (Ctrl+Shift+Z)' });
+    const undoBtn = new Gtk.Button({ icon_name: 'edit-undo-symbolic', tooltip_text: _('Undo (Ctrl+Z)') });
+    const redoBtn = new Gtk.Button({ icon_name: 'edit-redo-symbolic', tooltip_text: _('Redo (Ctrl+Shift+Z)') });
     header.pack_start(undoBtn);
     header.pack_start(redoBtn);
 
@@ -236,12 +237,12 @@ export function runEditorApp(opts: EditorOptions): number {
       b.connect('clicked', fn);
       wmBox.append(b);
     };
-    addWmBtn('Sin marca de agua', () => setWmPreset('none'));
-    addWmBtn('Preset: Activar Solera', () => setWmPreset('activate-solera'));
-    addWmBtn('Preset: Fecha y hora', () => setWmPreset('timestamp'));
-    addWmBtn('Imagen PNG / JPG…', () => {
+    addWmBtn(_('No watermark'), () => setWmPreset('none'));
+    addWmBtn(_('Preset: Activate Solera'), () => setWmPreset('activate-solera'));
+    addWmBtn(_('Preset: Date and time'), () => setWmPreset('timestamp'));
+    addWmBtn(_('PNG / JPG image…'), () => {
       wmPopover.popdown();
-      const dialog = new Gtk.FileDialog({ title: 'Elegir imagen de marca de agua' });
+      const dialog = new Gtk.FileDialog({ title: _('Choose a watermark image') });
       dialog.open(win, null, (_d: any, res: any) => {
         try {
           const f = dialog.open_finish(res);
@@ -258,7 +259,7 @@ export function runEditorApp(opts: EditorOptions): number {
     const wmBtn = new Gtk.MenuButton({
       icon_name: 'insert-image-symbolic',
       popover: wmPopover,
-      tooltip_text: 'Marca de agua',
+      tooltip_text: _('Watermark'),
     });
     header.pack_start(wmBtn);
 
@@ -273,15 +274,15 @@ export function runEditorApp(opts: EditorOptions): number {
 
     const formatDrop = Gtk.DropDown.new_from_strings(EXPORT_LABELS);
     formatDrop.set_selected(0);
-    formatDrop.set_tooltip_text('Formato de exportación (PNG / HEIC / AVIF)');
+    formatDrop.set_tooltip_text(_('Export format (PNG / HEIC / AVIF)'));
     formatDrop.connect('notify::selected', () => {
       exportMode = EXPORT_MODES[formatDrop.get_selected()] ?? 'sdr-png';
     });
 
-    const ocrBtn = new Gtk.Button({ icon_name: 'edit-find-symbolic', tooltip_text: 'Extraer texto (OCR)' });
-    const copyBtn = new Gtk.Button({ icon_name: 'edit-copy-symbolic', tooltip_text: 'Copiar (Ctrl+C)' });
-    const pinBtn = new Gtk.Button({ icon_name: 'view-pin-symbolic', tooltip_text: 'Fijar editada (Pin)' });
-    const saveBtn = new Gtk.Button({ label: 'Guardar', tooltip_text: 'Guardar (Ctrl+S)' });
+    const ocrBtn = new Gtk.Button({ icon_name: 'edit-find-symbolic', tooltip_text: _('Extract text (OCR)') });
+    const copyBtn = new Gtk.Button({ icon_name: 'edit-copy-symbolic', tooltip_text: _('Copy (Ctrl+C)') });
+    const pinBtn = new Gtk.Button({ icon_name: 'view-pin-symbolic', tooltip_text: _('Pin the edited image') });
+    const saveBtn = new Gtk.Button({ label: _('Save'), tooltip_text: _('Save (Ctrl+S)') });
     saveBtn.add_css_class('suggested-action');
     header.pack_end(saveBtn);
     header.pack_end(formatDrop);
@@ -408,7 +409,7 @@ export function runEditorApp(opts: EditorOptions): number {
         const pop = new Gtk.Popover();
         pop.set_parent(canvas);
         pop.set_pointing_to(new Gdk.Rectangle({ x: Math.round(sx), y: Math.round(sy), width: 1, height: 1 }));
-        const entry = new Gtk.Entry({ placeholder_text: 'Texto + Enter…', width_chars: 22 });
+        const entry = new Gtk.Entry({ placeholder_text: _('Text + Enter…'), width_chars: 22 });
         const pt = { ...dragOrigin };
         entry.connect('activate', () => {
           const text = entry.get_text().trim();
@@ -594,7 +595,7 @@ export function runEditorApp(opts: EditorOptions): number {
       const tmp = renderToTempPng();
       try {
         copyTextureToClipboard(Gdk.Texture.new_from_filename(tmp));
-        notifyToast('Imagen editada copiada al portapapeles');
+        notifyToast(_('Edited image copied to the clipboard'));
       } finally {
         deleteFileQuietly(tmp);
       }
@@ -622,8 +623,8 @@ export function runEditorApp(opts: EditorOptions): number {
           }
         }
         const base = GLib.path_get_basename(savedPath);
-        notifyToast(`Guardado en ${base}`);
-        notifySavedFile('SoleraCapture', `Imagen guardada: ${base}`, savedPath);
+        notifyToast(fmt(_('Saved: {file}'), { file: base }));
+        notifySavedFile('SoleraCapture', fmt(_('Image saved: {file}'), { file: base }), savedPath);
       } catch (err) {
         notifyToast(`Error: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -632,7 +633,7 @@ export function runEditorApp(opts: EditorOptions): number {
     const doPin = () => {
       const tmp = renderToTempPng();
       spawnUi(['--pin', tmp, '--temp']);
-      notifyToast('Fijado en pantalla (Pin)');
+      notifyToast(_('Pinned to screen'));
     };
 
     const doOcr = () => {

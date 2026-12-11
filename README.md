@@ -31,30 +31,35 @@ Dual-process design, 0 MB idle overhead:
 
 - Frozen-state capture (no flashing menus/animations in the shot)
 - Capture of occluded/hidden windows
-- Region selector with pixel-perfect adjustment, magnifier and color picker
+- Region selector with magnifier and color picker
 - Floating macOS-style thumbnails with drag & drop
 - Full annotation editor (shapes, arrows, text, blur/pixelate, watermarks)
 - Interactive floating Pins, always-on-top
 - Scrolling capture (stitching) for long pages
-- Screen/window/region recording via PipeWire + GStreamer (MP4/WebM/GIF/WebP)
+- Screen/window/region recording via PipeWire + GStreamer (MP4/WebM/MKV/GIF/WebP/APNG)
 - Hybrid OCR: offline Tesseract or an external vision/OCR endpoint, with cache
-- HDR screenshot export (HEIC/AVIF with gain maps) and HDR→SDR tone-mapping
+- Screenshot export to PNG, HEIC and AVIF (SDR)
+- English and Spanish interface (gettext)
 
 ## Requirements
 
 - GNOME Shell 51+, GJS 1.90+, Wayland
 - GTK4, Libadwaita, libsoup3, PipeWire, GStreamer (base/good/bad/ugly + libav)
-- Optional: `tesseract` (+ language data) for offline OCR, `libheif` for HDR
+- Optional: `tesseract` (+ language data) for offline OCR, `libheif` for
   HEIC/AVIF export
 
 ## Building from source
 
 ```bash
-./scripts/build.sh            # typecheck (tsc) + bundle (esbuild) + schemas
+./scripts/build.sh            # typecheck (tsc) + bundle (esbuild) + schemas + translations
 ./scripts/build.sh --install  # also installs to ~/.local/share/gnome-shell/extensions
                                # and the CLIs to ~/.local/bin
-gjs -m dist/tests/core.test.js
+./scripts/test.sh             # self checks
+./tests/shell/run.sh          # optional: extension + UI in a headless GNOME Shell
 ```
+
+Building needs `esbuild`, `typescript`, `glib2` and `gettext`. After changing any
+user-visible string, run `./scripts/update-po.sh` and complete `po/*.po`.
 
 On Wayland, log out and back in once after installing for the first time so
 GNOME Shell discovers the extension, then:
@@ -78,7 +83,7 @@ other Solera-authored extensions).
 
 Issues and pull requests are welcome — this is an open part of the Solera
 Linux project. Please test your change (`./scripts/build.sh` and the self
-checks in `gjs -m dist/tests/core.test.js`) before opening a PR, and keep
+checks in `./scripts/test.sh`) before opening a PR, and keep
 changes focused.
 
 ## License

@@ -1,0 +1,6 @@
+{
+  "uuid": "soleracapture-test@soleralinux.org",
+  "name": "SoleraCapture test helper",
+  "description": "Lets the integration tests inspect a disposable headless shell. Never install it.",
+  "shell-version": ["51"]
+}
