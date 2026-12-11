@@ -124,7 +124,10 @@ function findTesseract(): string | null {
   return null;
 }
 
-function runTesseract(imagePath: string, langs: string): { text: string; words: OcrWord[] } {
+function runTesseract(
+  imagePath: string,
+  langs: string,
+): { text: string; words: OcrWord[]; usedLangs: string } {
   const bin = findTesseract();
   if (!bin)
     throw new Error('Tesseract no está instalado (instala "tesseract" con brew o configura una API OCR en Preferencias)');
@@ -140,7 +143,7 @@ function runTesseract(imagePath: string, langs: string): { text: string; words: 
       return runTesseract(imagePath, 'eng');
     throw new Error(`Tesseract falló: ${(stderr || '').trim()}`);
   }
-  return parseTesseractTsv(stdout || '');
+  return { ...parseTesseractTsv(stdout || ''), usedLangs: langs };
 }
 
 const MAX_OCR_CACHE_ENTRIES = 200;
@@ -288,7 +291,10 @@ export function runOcr(imagePath: string, config?: Partial<OcrConfig>): OcrResul
       return cached;
   }
 
-  const out = cfg.backend === 'http' ? runHttpOcr(imagePath, cfg) : runTesseract(imagePath, cfg.langs);
+  const out =
+    cfg.backend === 'http'
+      ? { ...runHttpOcr(imagePath, cfg), usedLangs: cfg.langs }
+      : runTesseract(imagePath, cfg.langs);
   const result: OcrResult = {
     text: out.text,
     words: out.words,
@@ -297,8 +303,17 @@ export function runOcr(imagePath: string, config?: Partial<OcrConfig>): OcrResul
     cached: false,
   };
 
-  if (cfg.useCache)
-    writeOcrCache(cachePath, result);
+  // Never cache a fallback language (e.g. eng) under the originally requested language key (e.g. spa+eng)
+  if (cfg.useCache) {
+    const actualCachePath =
+      out.usedLangs === cfg.langs
+        ? cachePath
+        : GLib.build_filenamev([
+            getOcrCacheDir(),
+            `${computeCacheKey(imagePath, { ...cfg, langs: out.usedLangs })}.json`,
+          ]);
+    writeOcrCache(actualCachePath, result);
+  }
 
   return result;
 }
@@ -355,7 +370,7 @@ export function runOcrAsync(imagePath: string, config?: Partial<OcrConfig>): Pro
       return Promise.resolve(cached);
   }
 
-  const finish = (out: { text: string; words: OcrWord[] }): OcrResult => {
+  const finish = (out: { text: string; words: OcrWord[] }, usedLangs: string): OcrResult => {
     const result: OcrResult = {
       text: out.text,
       words: out.words,
@@ -363,13 +378,21 @@ export function runOcrAsync(imagePath: string, config?: Partial<OcrConfig>): Pro
       latencyMs: Math.round((GLib.get_monotonic_time() - startUs) / 1000),
       cached: false,
     };
-    if (cfg.useCache)
-      writeOcrCache(cachePath, result);
+    if (cfg.useCache) {
+      const actualCachePath =
+        usedLangs === cfg.langs
+          ? cachePath
+          : GLib.build_filenamev([
+              getOcrCacheDir(),
+              `${computeCacheKey(imagePath, { ...cfg, langs: usedLangs })}.json`,
+            ]);
+      writeOcrCache(actualCachePath, result);
+    }
     return result;
   };
 
   if (cfg.backend === 'http')
-    return runHttpOcrAsync(imagePath, cfg).then(finish);
+    return runHttpOcrAsync(imagePath, cfg).then(out => finish(out, cfg.langs));
 
   const execTesseractAsync = (langs: string): Promise<OcrResult> =>
     new Promise((resolve, reject) => {
@@ -393,7 +416,7 @@ export function runOcrAsync(imagePath: string, config?: Partial<OcrConfig>): Pro
             reject(new Error(`Tesseract falló: ${(stderr || '').trim()}`));
             return;
           }
-          resolve(finish(parseTesseractTsv(stdout || '')));
+          resolve(finish(parseTesseractTsv(stdout || ''), langs));
         } catch (err) {
           reject(err);
         }

@@ -8,6 +8,7 @@ import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {
   atomicWriteBytesAsync,
   createShmTempPath,
+  expandHomeDir,
   MonitorInfo,
   Rect,
   rectsIntersect,
@@ -273,7 +274,7 @@ export function copyTextToClipboard(text: string): void {
 }
 
 export function getEffectiveSaveDir(settings: any): string {
-  const custom = (settings.get_string('save-dir') as string).trim();
+  const custom = expandHomeDir(settings.get_string('save-dir') as string);
   if (custom)
     return custom;
   const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir();
@@ -388,5 +389,5 @@ export async function deliverCapture(pngBytes: any, settings: any, tempFile: boo
     }
   }
 
-  return savedPath;
+  return savedPath || (copied ? 'clipboard' : '');
 }

@@ -204,16 +204,47 @@ export function formatFilename(template: string, date: Date = new Date()): strin
   return clean.endsWith('.png') ? clean : `${clean}.png`;
 }
 
+export function expandHomeDir(path: string, homeDir: string = GLib.get_home_dir()): string {
+  const trimmed = path.trim();
+  if (trimmed === '~')
+    return homeDir;
+  if (trimmed.startsWith('~/'))
+    return GLib.build_filenamev([homeDir, trimmed.slice(2)]);
+  return trimmed;
+}
+
+export function ensureUniquePath(
+  filePath: string,
+  existsFn: (p: string) => boolean = p => GLib.file_test(p, GLib.FileTest.EXISTS),
+): string {
+  if (!existsFn(filePath))
+    return filePath;
+  const dot = filePath.lastIndexOf('.');
+  const slash = filePath.lastIndexOf('/');
+  const hasExt = dot > slash && dot > 0;
+  const stem = hasExt ? filePath.slice(0, dot) : filePath;
+  const ext = hasExt ? filePath.slice(dot) : '';
+  for (let i = 1; i < 10000; i++) {
+    const candidate = `${stem}_${i}${ext}`;
+    if (!existsFn(candidate))
+      return candidate;
+  }
+  return `${stem}_${Date.now()}${ext}`;
+}
+
 export function resolveSavePath(
   saveDir: string,
   template: string,
   defaultPicturesDir: string,
   date: Date = new Date(),
+  unique = true,
 ): string {
-  const baseDir = saveDir.trim()
-    ? saveDir.trim()
+  const expanded = expandHomeDir(saveDir);
+  const baseDir = expanded
+    ? expanded
     : GLib.build_filenamev([defaultPicturesDir, 'Screenshots']);
-  return GLib.build_filenamev([baseDir, formatFilename(template, date)]);
+  const candidate = GLib.build_filenamev([baseDir, formatFilename(template, date)]);
+  return unique ? ensureUniquePath(candidate) : candidate;
 }
 
 export function createShmTempPath(prefix = 'soleracapture'): string {

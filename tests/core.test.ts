@@ -11,6 +11,8 @@ import {
   computeHudPosition,
   computeThumbnailPosition,
   detectNewlyPressedButtons,
+  ensureUniquePath,
+  expandHomeDir,
   findMonitorAtPoint,
   findPrimaryMonitorIndex,
   formatFilename,
@@ -81,9 +83,21 @@ assertEq(
 
 // 5. resolveSavePath
 assertEq(
-  resolveSavePath('', 'cap.png', '/home/user/Pictures', fixedDate),
+  resolveSavePath('', 'cap.png', '/home/user/Pictures', fixedDate, false),
   '/home/user/Pictures/Screenshots/cap.png',
   'resolveSavePath defaults to Pictures/Screenshots',
+);
+assertEq(
+  expandHomeDir('~/Capturas', '/home/alice'),
+  '/home/alice/Capturas',
+  'expandHomeDir expands leading ~/',
+);
+assertEq(expandHomeDir('~', '/home/alice'), '/home/alice', 'expandHomeDir expands bare ~');
+const existing = new Set(['/tmp/shot.png', '/tmp/shot_1.png']);
+assertEq(
+  ensureUniquePath('/tmp/shot.png', p => existing.has(p)),
+  '/tmp/shot_2.png',
+  'ensureUniquePath appends incrementing suffix on collision',
 );
 
 // 6. parseShotArgs

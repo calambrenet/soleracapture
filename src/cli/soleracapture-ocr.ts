@@ -39,7 +39,7 @@ function captureRegionTemp(): string {
     new GLib.Variant('(bb)', [false, true]),
     new GLib.VariantType('(s)'),
     Gio.DBusCallFlags.NONE,
-    -1,
+    GLib.MAXINT32,
     null,
   );
   return res.deepUnpack()[0] as string;

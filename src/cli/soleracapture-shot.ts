@@ -31,7 +31,7 @@ function callDBus(method: string, params: any): string {
     params,
     new GLib.VariantType('(s)'),
     Gio.DBusCallFlags.NONE,
-    -1,
+    GLib.MAXINT32,
     null,
   );
   return res.deepUnpack()[0] as string;
@@ -79,6 +79,9 @@ function main(): void {
 
   if (!path)
     system.exit(1);
+
+  if (!useTemp && path === 'clipboard')
+    return;
 
   if (opts.pin || opts.editor) {
     const uiFlag = opts.editor ? '--editor' : '--pin';

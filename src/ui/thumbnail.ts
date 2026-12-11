@@ -175,8 +175,12 @@ export function runThumbnailApp(opts: ThumbnailOptions): number {
         win.close();
       });
 
-      addBtn('user-trash-symbolic', 'Eliminar captura', () => {
-        deleteFileQuietly(opts.imagePath);
+      addBtn('user-trash-symbolic', 'Mover captura a la papelera', () => {
+        try {
+          Gio.File.new_for_path(opts.imagePath).trash(null);
+        } catch {
+          deleteFileQuietly(opts.imagePath);
+        }
         win.close();
       });
     }

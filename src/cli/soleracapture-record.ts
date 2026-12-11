@@ -33,7 +33,7 @@ function callSelectRegion(): [number, number, number, number] {
     null,
     new GLib.VariantType('(iiii)'),
     Gio.DBusCallFlags.NONE,
-    -1,
+    GLib.MAXINT32,
     null,
   );
   return res.deepUnpack() as [number, number, number, number];
