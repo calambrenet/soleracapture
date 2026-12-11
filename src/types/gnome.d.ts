@@ -1,5 +1,51 @@
-// Compact GJS + GNOME Shell 51 ambient declarations (only what SoleraCapture uses).
-declare const global: any;
+// Strict GJS + GNOME Shell 51 ambient declarations (zero-dependency build).
+
+interface GObjectLike {
+  connect(signal: string, callback: (...args: any[]) => any): number;
+  disconnect(id: number): void;
+}
+
+interface GioSettingsLike extends GObjectLike {
+  get_string(key: string): string;
+  set_string(key: string, value: string): boolean;
+  get_boolean(key: string): boolean;
+  set_boolean(key: string, value: boolean): boolean;
+  get_int(key: string): number;
+  set_int(key: string, value: number): boolean;
+  get_strv(key: string): string[];
+  set_strv(key: string, value: string[]): boolean;
+  bind(key: string, object: any, property: string, flags: number): void;
+}
+
+interface MonitorLike {
+  index?: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface GlobalLike {
+  stage: {
+    width: number;
+    height: number;
+    connect(signal: string, cb: (...args: any[]) => any): number;
+    disconnect(id: number): void;
+  };
+  display: {
+    connect(signal: string, cb: (...args: any[]) => any): number;
+    disconnect(id: number): void;
+    get_current_monitor(): number;
+  };
+  workspace_manager: {
+    get_active_workspace(): any;
+    get_active_workspace_index(): number;
+  };
+  get_pointer(): [number, number, number];
+  get_window_actors(): any[];
+}
+
+declare const global: GlobalLike;
 declare const ARGV: string[];
 declare function print(...args: unknown[]): void;
 declare function printerr(...args: unknown[]): void;
@@ -15,14 +61,96 @@ declare module 'system' {
   export function exit(code: number): never;
 }
 
+declare module 'gettext' {
+  export function dgettext(domain: string, msgid: string): string;
+  export function gettext(msgid: string): string;
+}
+
 declare module 'gi://GLib' {
-  const GLib: any;
+  const GLib: {
+    MAXINT32: number;
+    PRIORITY_DEFAULT: number;
+    PRIORITY_DEFAULT_IDLE: number;
+    SOURCE_REMOVE: boolean;
+    SOURCE_CONTINUE: boolean;
+    FileTest: Record<string, number>;
+    UserDirectory: Record<string, number>;
+    ChecksumType: Record<string, number>;
+    Bytes: {
+      new (data: Uint8Array): any;
+      new: (data: Uint8Array) => any;
+    };
+    Variant: new (sig: string, value: any) => any;
+    VariantType: new (sig: string) => any;
+    DateTime: {
+      new_now_local(): { format(fmt: string): string | null };
+    };
+    get_home_dir(): string;
+    get_tmp_dir(): string;
+    get_user_name(): string;
+    get_user_cache_dir(): string;
+    get_user_runtime_dir(): string;
+    get_user_special_dir(dir: number): string | null;
+    get_language_names(): string[];
+    get_monotonic_time(): number;
+    path_get_basename(path: string): string;
+    build_filenamev(parts: string[]): string;
+    mkdir_with_parents(path: string, mode: number): number;
+    file_test(path: string, test: number): boolean;
+    file_get_contents(path: string): [boolean, Uint8Array];
+    find_program_in_path(program: string): string | null;
+    base64_encode(bytes: Uint8Array): string;
+    compute_checksum_for_bytes(type: number, bytes: any): string;
+    compute_checksum_for_string(type: number, str: string, len: number): string;
+    idle_add(priority: number, cb: () => boolean): number;
+    timeout_add(priority: number, intervalMs: number, cb: () => boolean): number;
+    timeout_add_seconds(priority: number, intervalSec: number, cb: () => boolean): number;
+    source_remove(id: number): boolean;
+    [key: string]: any;
+  };
   export default GLib;
 }
+
 declare module 'gi://Gio' {
-  const Gio: any;
+  const Gio: {
+    Settings: new (params: { schema_id?: string; settings_schema?: any }) => GioSettingsLike;
+    SettingsBindFlags: Record<string, number>;
+    SettingsSchemaSource: any;
+    File: {
+      new_for_path(path: string): any;
+    };
+    FileCreateFlags: Record<string, number>;
+    FileCopyFlags: Record<string, number>;
+    FileQueryInfoFlags: Record<string, number>;
+    AppInfo: {
+      launch_default_for_uri(uri: string, context: any): boolean;
+    };
+    Subprocess: {
+      new: (argv: string[], flags: number) => any;
+    };
+    SubprocessFlags: Record<string, number>;
+    MemoryOutputStream: {
+      new_resizable(): any;
+    };
+    UnixOutputStream: new (params: { fd: number; close_fd: boolean }) => any;
+    DBus: { session: any };
+    DBusCallFlags: Record<string, number>;
+    DBusSignalFlags: Record<string, number>;
+    DBusExportedObject: {
+      wrapJSObject(xml: string, impl: Record<string, any>): any;
+    };
+    BusType: Record<string, number>;
+    BusNameOwnerFlags: Record<string, number>;
+    BusNameWatcherFlags: Record<string, number>;
+    bus_own_name(...args: any[]): number;
+    bus_unown_name(id: number): void;
+    bus_watch_name(...args: any[]): number;
+    bus_unwatch_name(id: number): void;
+    [key: string]: any;
+  };
   export default Gio;
 }
+
 declare module 'gi://GObject' {
   const GObject: any;
   export default GObject;
@@ -105,7 +233,7 @@ declare module 'resource:///org/gnome/shell/extensions/extension.js' {
     metadata: Record<string, any>;
     path: string;
     uuid: string;
-    getSettings(schema?: string): any;
+    getSettings(schema?: string): GioSettingsLike;
     openPreferences(): void;
     enable(): void;
     disable(): void;
@@ -114,16 +242,29 @@ declare module 'resource:///org/gnome/shell/extensions/extension.js' {
 
 declare module 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js' {
   export class ExtensionPreferences {
-    getSettings(schema?: string): any;
+    getSettings(schema?: string): GioSettingsLike;
     fillPreferencesWindow(window: any): void | Promise<void>;
   }
 }
 
 declare module 'resource:///org/gnome/shell/ui/main.js' {
-  export const panel: any;
-  export const wm: any;
-  export const layoutManager: any;
-  export const messageTray: any;
+  export const panel: {
+    addToStatusArea(role: string, indicator: any): void;
+  };
+  export const wm: {
+    addKeybinding(name: string, settings: GioSettingsLike, flags: number, modes: number, handler: () => void): void;
+    removeKeybinding(name: string): void;
+  };
+  export const layoutManager: {
+    monitors: MonitorLike[];
+    primaryIndex: number;
+    uiGroup: { add_child(actor: any): void };
+    connect(signal: string, cb: (...args: any[]) => void): number;
+    disconnect(id: number): void;
+  };
+  export const messageTray: {
+    add(source: any): void;
+  };
   export function pushModal(actor: any, params?: any): any;
   export function popModal(grab: any): void;
   export function notify(title: string, body: string): void;
@@ -132,7 +273,9 @@ declare module 'resource:///org/gnome/shell/ui/main.js' {
 declare module 'resource:///org/gnome/shell/ui/messageTray.js' {
   export class Source {
     constructor(params: Record<string, any>);
+    connect(signal: string, cb: (...args: any[]) => void): number;
     addNotification(notification: any): void;
+    destroy(): void;
   }
   export class Notification {
     constructor(params: Record<string, any>);
@@ -144,7 +287,10 @@ declare module 'resource:///org/gnome/shell/ui/messageTray.js' {
 declare module 'resource:///org/gnome/shell/ui/panelMenu.js' {
   export class Button {
     constructor(menuAlignment: number, nameText: string, dontCreateMenu?: boolean);
-    menu: any;
+    menu: {
+      addMenuItem(item: any): void;
+      close(): void;
+    };
     add_child(actor: any): void;
     destroy(): void;
   }
@@ -153,9 +299,12 @@ declare module 'resource:///org/gnome/shell/ui/panelMenu.js' {
 declare module 'resource:///org/gnome/shell/ui/popupMenu.js' {
   export class PopupMenuItem {
     constructor(text: string, params?: any);
+    label: { set_text(text: string): void };
+    visible: boolean;
     connect(signal: string, cb: (...args: any[]) => void): number;
   }
   export class PopupSeparatorMenuItem {
     constructor(text?: string);
+    visible: boolean;
   }
 }

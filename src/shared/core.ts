@@ -168,6 +168,32 @@ export function formatRecordClock(totalSec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+export function formatAccelLabel(accel: string): string {
+  const raw = (accel || '').trim();
+  if (!raw)
+    return '';
+  const mods: string[] = [];
+  let rest = raw;
+  const modPattern = /^<([^>]+)>/;
+  let match: RegExpExecArray | null;
+  while ((match = modPattern.exec(rest)) !== null) {
+    const token = match[1].toLowerCase();
+    if (token === 'control' || token === 'ctrl' || token === 'primary')
+      mods.push('Ctrl');
+    else if (token === 'shift')
+      mods.push('Shift');
+    else if (token === 'alt' || token === 'mod1')
+      mods.push('Alt');
+    else if (token === 'super' || token === 'mod4' || token === 'meta')
+      mods.push('Super');
+    else
+      mods.push(match[1]);
+    rest = rest.slice(match[0].length);
+  }
+  const key = rest.length === 1 ? rest.toUpperCase() : rest;
+  return key ? [...mods, key].join('+') : mods.join('+');
+}
+
 export const BUTTON1_MASK = 1 << 8;
 export const BUTTON2_MASK = 1 << 9;
 export const BUTTON3_MASK = 1 << 10;

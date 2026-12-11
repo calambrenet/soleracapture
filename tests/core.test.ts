@@ -16,6 +16,7 @@ import {
   expandHomeDir,
   findMonitorAtPoint,
   findPrimaryMonitorIndex,
+  formatAccelLabel,
   formatFilename,
   formatRecordClock,
   getPrivateTempDir,
@@ -33,7 +34,7 @@ import {
   hitTestAnnotation,
   translateAnnotation,
 } from '../src/ui/editor/model';
-import { t } from '../src/shared/i18n';
+import { formatMenuLabel, t } from '../src/shared/i18n';
 import { exportAnnotatedPng } from '../src/ui/editor/render';
 import { convertExportColorMode, hasHeifEncoder, replaceExtension } from '../src/ui/hdr/export';
 import { formatSelectedWords, parseTesseractTsv, selectWordsInRect } from '../src/ui/ocr/engine';
@@ -168,6 +169,16 @@ assertEq(hist.canUndo(), true, 'history can undo after push');
 assertEq(hitTestAnnotation(hist.current.annotations, 100, 80)?.id, 2, 'hitTest finds counter');
 const moved = translateAnnotation(hist.current.annotations[1], 15, -10);
 assertEq(moved.kind === 'counter' ? [moved.x, moved.y] : null, [115, 70], 'translateAnnotation moves counter');
+// Verify move-then-undo preserves original coordinates (no in-place mutation of history.current)
+const afterMove = cloneData(hist.current);
+afterMove.annotations[1] = moved;
+hist.push(afterMove);
+hist.undo();
+assertEq(
+  hist.current.annotations[1].kind === 'counter' ? [hist.current.annotations[1].x, hist.current.annotations[1].y] : null,
+  [100, 80],
+  'undo after move restores original coordinates',
+);
 hist.undo();
 assertEq(hist.current.annotations.length, 0, 'undo restores initial state');
 hist.redo();
@@ -179,6 +190,16 @@ exportAnnotatedPng(baseSurf, hist.current, outPng, null);
 const readSurf = Cairo.ImageSurface.createFromPNG(outPng);
 assertEq([readSurf.getWidth(), readSurf.getHeight()], [140, 100], 'exported PNG matches crop size');
 Gio.File.new_for_path(outPng).delete(null);
+
+// Verify missing image watermark surface does not fall back to drawing timestamp text
+const emptySurf = new Cairo.ImageSurface(Cairo.Format.ARGB32, 160, 80);
+const wmState = createInitialEditorState();
+wmState.watermark = { preset: 'image', corner: 'br', opacity: 0.9, imagePath: '/nonexistent.png' };
+const wmPng = GLib.build_filenamev([GLib.get_tmp_dir(), `soleracapture-wm-test-${Date.now()}.png`]);
+exportAnnotatedPng(emptySurf, wmState, wmPng, null);
+const wmCheck = Cairo.ImageSurface.createFromPNG(wmPng);
+assertEq([wmCheck.getWidth(), wmCheck.getHeight()], [160, 80], 'missing image watermark renders cleanly without error');
+Gio.File.new_for_path(wmPng).delete(null);
 
 // 9. Phase 4 OCR TSV parser
 const sampleTsv = [
@@ -306,8 +327,11 @@ assertEq(
 
 assertEq(replaceExtension('/tmp/shot.png', 'sdr-heic'), '/tmp/shot.heic', 'replaceExtension -> heic');
 assertEq(replaceExtension('/tmp/shot.png', 'sdr-avif'), '/tmp/shot.avif', 'replaceExtension -> avif');
-assertEq(t('capture.region', 'en'), 'Capture region (Print)', 'i18n EN');
-assertEq(t('capture.region', 'es'), 'Capturar región (Print)', 'i18n ES');
+assertEq(t('capture.region', 'en'), 'Capture region', 'i18n EN');
+assertEq(t('capture.region', 'es'), 'Capturar región', 'i18n ES');
+assertEq(formatAccelLabel('<Ctrl><Shift><Alt>r'), 'Ctrl+Shift+Alt+R', 'formatAccelLabel formats modifiers and key');
+assertEq(formatMenuLabel('Capturar región', 'Print'), 'Capturar región (Print)', 'formatMenuLabel joins base and shortcut');
+assertEq(formatMenuLabel('Capturar región', ''), 'Capturar región', 'formatMenuLabel omits parens when empty');
 
 if (hasHeifEncoder()) {
   const sdrSrc = GLib.build_filenamev([GLib.get_tmp_dir(), `sc-sdr-src-${Date.now()}.png`]);

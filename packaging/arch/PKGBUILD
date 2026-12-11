@@ -13,6 +13,7 @@ depends=(
   'cairo'
   'gdk-pixbuf2'
   'libsoup3'
+  'libsecret'
   'pipewire'
   'pipewire-pulse'
   'libpulse'
@@ -29,7 +30,7 @@ optdepends=(
   'tesseract: offline local OCR and macOS-style Live Text'
   'tesseract-data-spa: Spanish language model for Tesseract OCR'
   'tesseract-data-eng: English language model for Tesseract OCR'
-  'libheif: 10-bit HDR HEIC and AVIF screenshot export'
+  'libheif: HEIC and AVIF screenshot export'
 )
 makedepends=(
   'esbuild'

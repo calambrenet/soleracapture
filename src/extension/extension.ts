@@ -58,7 +58,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
     });
     this.keybindings.enable();
 
-    this.indicator = new PanelIndicator({
+    this.indicator = new PanelIndicator(this.settings, {
       onRegion: () => trigger(() => this.captureRegionInteractive(this.defaultCursor(), false)),
       onWindow: () => trigger(() => this.captureWindow(0, this.defaultCursor(), false)),
       onScreen: () => trigger(() => this.captureScreenDirect(this.defaultCursor(), false)),

@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install build and test dependencies
+        run: |
+          pacman -Syu --noconfirm \
+            git \
+            gjs \
+            typescript \
+            esbuild \
+            glib2 \
+            cairo \
+            gdk-pixbuf2 \
+            gstreamer \
+            gst-plugins-base \
+            gst-plugins-good \
+            gst-plugins-ugly \
+            ffmpeg \
+            libheif \
+            libsecret \
+            libsoup3
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Typecheck and bundle
+        run: ./scripts/build.sh
+
+      - name: Run GJS self-checks
+        run: gjs -m dist/tests/core.test.js

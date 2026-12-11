@@ -5,8 +5,8 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
-import { formatRecordClock } from '../shared/core';
-import { t } from '../shared/i18n';
+import { formatAccelLabel, formatRecordClock } from '../shared/core';
+import { formatMenuLabel, t } from '../shared/i18n';
 
 export interface IndicatorCallbacks {
   onRegion: () => void;
@@ -23,6 +23,20 @@ export interface IndicatorCallbacks {
   getSaveDir: () => string;
 }
 
+interface ShortcutBoundItem {
+  item: any;
+  labelKey:
+    | 'capture.region'
+    | 'capture.window'
+    | 'capture.screen'
+    | 'capture.scroll'
+    | 'capture.record'
+    | 'capture.ocr'
+    | 'capture.color'
+    | 'record.stop';
+  settingKey: string;
+}
+
 export class PanelIndicator {
   private button: PanelMenu.Button | null = null;
   private panelBox: any = null;
@@ -33,8 +47,10 @@ export class PanelIndicator {
   private cancelItem: any = null;
   private recSep: any = null;
   private startRecordItem: any = null;
+  private boundItems: ShortcutBoundItem[] = [];
+  private settingsSignalIds: number[] = [];
 
-  constructor(private callbacks: IndicatorCallbacks) {}
+  constructor(private settings: any, private callbacks: IndicatorCallbacks) {}
 
   enable(): void {
     const btn = new PanelMenu.Button(0.0, 'SoleraCapture', false);
@@ -55,6 +71,15 @@ export class PanelIndicator {
     this.panelBox.add_child(this.icon);
     this.panelBox.add_child(this.recLabel);
     btn.add_child(this.panelBox);
+
+    const readShortcut = (settingKey: string): string => {
+      try {
+        const arr = this.settings?.get_strv?.(settingKey) as string[];
+        return arr && arr.length > 0 ? formatAccelLabel(arr[0]) : '';
+      } catch {
+        return '';
+      }
+    };
 
     const addImmediateAction = (label: string, fn: () => void) => {
       const item = new PopupMenu.PopupMenuItem(label);
@@ -80,8 +105,18 @@ export class PanelIndicator {
       return item;
     };
 
+    const bindShortcutLabel = (
+      item: any,
+      labelKey: ShortcutBoundItem['labelKey'],
+      settingKey: string,
+    ) => {
+      this.boundItems.push({ item, labelKey, settingKey });
+      item.label.set_text(formatMenuLabel(t(labelKey), readShortcut(settingKey)));
+    };
+
     // Active recording controls (shown only while recording)
     this.stopItem = addImmediateAction(t('record.stop'), this.callbacks.onRecordStop);
+    bindShortcutLabel(this.stopItem, 'record.stop', 'shortcut-record');
     this.pauseItem = addImmediateAction(t('record.pause'), this.callbacks.onRecordPauseToggle);
     this.cancelItem = addImmediateAction(t('record.cancel'), this.callbacks.onRecordCancel);
     this.recSep = new PopupMenu.PopupSeparatorMenuItem();
@@ -91,13 +126,35 @@ export class PanelIndicator {
     this.cancelItem.visible = false;
     this.recSep.visible = false;
 
-    addAction(t('capture.region'), this.callbacks.onRegion);
-    addAction(t('capture.window'), this.callbacks.onWindow);
-    addAction(t('capture.screen'), this.callbacks.onScreen);
-    addAction(t('capture.scroll'), this.callbacks.onScroll);
+    const regionItem = addAction(t('capture.region'), this.callbacks.onRegion);
+    bindShortcutLabel(regionItem, 'capture.region', 'shortcut-region');
+    const windowItem = addAction(t('capture.window'), this.callbacks.onWindow);
+    bindShortcutLabel(windowItem, 'capture.window', 'shortcut-window');
+    const screenItem = addAction(t('capture.screen'), this.callbacks.onScreen);
+    bindShortcutLabel(screenItem, 'capture.screen', 'shortcut-screen');
+    const scrollItem = addAction(t('capture.scroll'), this.callbacks.onScroll);
+    bindShortcutLabel(scrollItem, 'capture.scroll', 'shortcut-scroll');
     this.startRecordItem = addAction(t('capture.record'), this.callbacks.onRecord);
-    addAction(t('capture.ocr'), this.callbacks.onOcr);
-    addAction(t('capture.color'), this.callbacks.onColor);
+    bindShortcutLabel(this.startRecordItem, 'capture.record', 'shortcut-record');
+    const ocrItem = addAction(t('capture.ocr'), this.callbacks.onOcr);
+    bindShortcutLabel(ocrItem, 'capture.ocr', 'shortcut-ocr');
+    const colorItem = addAction(t('capture.color'), this.callbacks.onColor);
+    bindShortcutLabel(colorItem, 'capture.color', 'shortcut-color');
+
+    // Keep menu shortcut hints synchronized live with user preferences
+    const uniqueKeys = new Set(this.boundItems.map(b => b.settingKey));
+    for (const key of uniqueKeys) {
+      if (this.settings?.connect) {
+        const id = this.settings.connect(`changed::${key}`, () => {
+          const accel = readShortcut(key);
+          for (const entry of this.boundItems) {
+            if (entry.settingKey === key)
+              entry.item.label.set_text(formatMenuLabel(t(entry.labelKey), accel));
+          }
+        });
+        this.settingsSignalIds.push(id);
+      }
+    }
 
     btn.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
@@ -154,6 +211,13 @@ export class PanelIndicator {
   }
 
   disable(): void {
+    for (const id of this.settingsSignalIds) {
+      try {
+        this.settings?.disconnect?.(id);
+      } catch {}
+    }
+    this.settingsSignalIds = [];
+    this.boundItems = [];
     this.button?.destroy();
     this.button = null;
     this.panelBox = null;
