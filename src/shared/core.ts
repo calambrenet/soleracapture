@@ -247,10 +247,20 @@ export function resolveSavePath(
   return unique ? ensureUniquePath(candidate) : candidate;
 }
 
+export function getPrivateTempDir(): string {
+  const runtimeDir = GLib.get_user_runtime_dir?.() || '';
+  if (runtimeDir && GLib.file_test(runtimeDir, GLib.FileTest.IS_DIR)) {
+    const dir = GLib.build_filenamev([runtimeDir, 'soleracapture']);
+    GLib.mkdir_with_parents(dir, 0o700);
+    return dir;
+  }
+  const fallback = GLib.build_filenamev([GLib.get_tmp_dir(), `soleracapture-${GLib.get_user_name()}`]);
+  GLib.mkdir_with_parents(fallback, 0o700);
+  return fallback;
+}
+
 export function createShmTempPath(prefix = 'soleracapture'): string {
-  const base = GLib.file_test('/dev/shm', GLib.FileTest.IS_DIR)
-    ? '/dev/shm'
-    : GLib.get_tmp_dir();
+  const base = getPrivateTempDir();
   const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
   return GLib.build_filenamev([base, `${prefix}-${stamp}.png`]);
 }

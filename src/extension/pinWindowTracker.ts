@@ -5,6 +5,26 @@ import {
   THUMB_WINDOW_PREFIX,
 } from '../shared/core';
 
+const ALLOWED_APP_IDS = new Set([
+  'org.soleralinux.Capture.Pin',
+  'org.soleralinux.Capture.Thumbnail',
+  'org.soleralinux.Capture.Recorder',
+]);
+
+function isSoleraUiWindow(metaWin: any): boolean {
+  const appId = String(metaWin.get_gtk_application_id?.() || '');
+  if (ALLOWED_APP_IDS.has(appId))
+    return true;
+  const wmClass = String(metaWin.get_wm_class?.() || '').toLowerCase();
+  const wmInstance = String(metaWin.get_wm_class_instance?.() || '').toLowerCase();
+  return (
+    wmClass.startsWith('org.soleralinux.capture.') ||
+    wmInstance.startsWith('org.soleralinux.capture.') ||
+    wmClass === 'soleracapture-ui' ||
+    wmInstance === 'soleracapture-ui'
+  );
+}
+
 export class PinWindowTracker {
   private createdId = 0;
   private watched = new Map<any, { titleId: number; unmanagedId: number }>();
@@ -63,7 +83,7 @@ export class PinWindowTracker {
   private applyIfMatching(metaWin: any, title: string): boolean {
     const isPin = title.startsWith(PIN_WINDOW_PREFIX);
     const isThumb = title.startsWith(THUMB_WINDOW_PREFIX);
-    if (!isPin && !isThumb)
+    if ((!isPin && !isThumb) || !isSoleraUiWindow(metaWin))
       return false;
 
     metaWin.make_above();

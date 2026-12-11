@@ -2,6 +2,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Soup from 'gi://Soup?version=3.0';
 import { atomicWriteBytes } from '../../shared/core';
+import { loadOcrApiKeySecret, storeOcrApiKeySecret } from '../../shared/secrets';
 
 export type OcrBackend = 'tesseract' | 'http';
 
@@ -64,13 +65,25 @@ export function loadOcrConfig(): OcrConfig {
 
     const settings = new Gio.Settings({ settings_schema: schema });
     const backend = settings.get_string('ocr-backend') === 'http' ? 'http' : 'tesseract';
+    let apiKey = loadOcrApiKeySecret() ?? '';
+    const legacyKey = (settings.get_string('ocr-api-key') || '').trim();
+    if (!apiKey && legacyKey) {
+      apiKey = legacyKey;
+      // Migrate legacy plaintext dconf key into libsecret keyring
+      if (storeOcrApiKeySecret(legacyKey))
+        settings.set_string('ocr-api-key', '');
+    }
+    let useCache = true;
+    try {
+      useCache = settings.get_boolean('ocr-cache-enabled');
+    } catch {}
     return {
       backend,
       langs: settings.get_string('ocr-langs') || defaults.langs,
       apiUrl: settings.get_string('ocr-api-url') || '',
-      apiKey: settings.get_string('ocr-api-key') || '',
+      apiKey,
       apiModel: settings.get_string('ocr-api-model') || defaults.apiModel,
-      useCache: true,
+      useCache,
     };
   } catch {
     return defaults;

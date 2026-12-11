@@ -87,6 +87,10 @@ declare module 'gi://Soup?version=3.0' {
   const Soup: any;
   export default Soup;
 }
+declare module 'gi://Secret?version=1' {
+  const Secret: any;
+  export default Secret;
+}
 declare module 'gi://Gst?version=1.0' {
   const Gst: any;
   export default Gst;

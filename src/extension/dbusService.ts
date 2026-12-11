@@ -1,6 +1,52 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { DBUS_IFACE_XML, DBUS_NAME, DBUS_PATH, MonitorInfo, Rect, WindowInfo } from '../shared/core';
+
+const TRUSTED_BIN_NAMES = new Set([
+  'soleracapture-shot',
+  'soleracapture-ocr',
+  'soleracapture-record',
+  'soleracapture-ui',
+]);
+
+function isTrustedSoleraSender(sender: string): boolean {
+  if (!sender)
+    return false;
+  try {
+    const res = Gio.DBus.session.call_sync(
+      'org.freedesktop.DBus',
+      '/org/freedesktop/DBus',
+      'org.freedesktop.DBus',
+      'GetConnectionUnixProcessID',
+      new GLib.Variant('(s)', [sender]),
+      new GLib.VariantType('(u)'),
+      Gio.DBusCallFlags.NONE,
+      1000,
+      null,
+    );
+    const pid = res.deepUnpack()[0] as number;
+    if (!pid)
+      return false;
+    const [ok, bytes] = GLib.file_get_contents(`/proc/${pid}/cmdline`);
+    if (!ok || !bytes)
+      return false;
+    const args = new TextDecoder().decode(bytes).split('\0').filter(Boolean);
+    const homeBin = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin']);
+    return args.some(arg => {
+      const base = GLib.path_get_basename(arg);
+      if (!TRUSTED_BIN_NAMES.has(base))
+        return false;
+      return (
+        arg.startsWith(`${homeBin}/`) ||
+        arg.startsWith('/usr/bin/') ||
+        arg.startsWith('/usr/local/bin/')
+      );
+    });
+  } catch {
+    return false;
+  }
+}
 
 export type RecordingControlAction = 'toggle-pause' | 'stop' | 'cancel';
 
@@ -39,12 +85,26 @@ export class CaptureDBusService {
         this.replyAsync(invocation, () => this.backend.captureRegionInteractive(includeCursor, tempFile));
       },
       CaptureScreenAsync: ([includeCursor, tempFile]: [boolean, boolean], invocation: any) => {
+        const sender = invocation.get_sender?.() || '';
+        if (!isTrustedSoleraSender(sender)) {
+          Main.notify(
+            'SoleraCapture',
+            'Un proceso externo ha solicitado una captura de pantalla por D-Bus',
+          );
+        }
         this.replyAsync(invocation, () => this.backend.captureScreenDirect(includeCursor, tempFile));
       },
       CaptureWindowAsync: (
         [windowId, includeCursor, tempFile]: [number, boolean, boolean],
         invocation: any,
       ) => {
+        const sender = invocation.get_sender?.() || '';
+        if (windowId > 0 && !isTrustedSoleraSender(sender)) {
+          Main.notify(
+            'SoleraCapture',
+            'Un proceso externo ha solicitado capturar una ventana por D-Bus',
+          );
+        }
         this.replyAsync(invocation, () =>
           this.backend.captureWindow(windowId, includeCursor, tempFile),
         );

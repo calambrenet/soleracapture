@@ -106,5 +106,9 @@
       <default>'gpt-4o-mini'</default>
       <summary>Modelo para API OCR/Vision</summary>
     </key>
+    <key name="ocr-cache-enabled" type="b">
+      <default>true</default>
+      <summary>Guardar caché local de resultados OCR</summary>
+    </key>
   </schema>
 </schemalist>

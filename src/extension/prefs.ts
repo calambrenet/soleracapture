@@ -3,6 +3,29 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+import { loadOcrApiKeySecret, storeOcrApiKeySecret } from '../shared/secrets';
+
+function clearLocalOcrCache(): number {
+  try {
+    const dir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'soleracapture', 'ocr']);
+    const folder = Gio.File.new_for_path(dir);
+    if (!folder.query_exists(null))
+      return 0;
+    let removed = 0;
+    const en = folder.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+    let info: any;
+    while ((info = en.next_file(null)) !== null) {
+      if (info.get_name().endsWith('.json')) {
+        folder.get_child(info.get_name()).delete(null);
+        removed++;
+      }
+    }
+    en.close(null);
+    return removed;
+  } catch {
+    return 0;
+  }
+}
 
 function detectTesseract(): string | null {
   const inPath = GLib.find_program_in_path('tesseract');
@@ -78,8 +101,45 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
     addEntry(ocrGroup, 'ocr-backend', 'Motor OCR ("tesseract" o "http")');
     addEntry(ocrGroup, 'ocr-langs', 'Idiomas Tesseract (ej. spa+eng)');
     addEntry(ocrGroup, 'ocr-api-url', 'URL API OCR externa (si motor = http)');
-    addEntry(ocrGroup, 'ocr-api-key', 'API Key OCR externa (opcional)');
+
+    const apiKeyRow = new Adw.PasswordEntryRow({
+      title: 'API Key OCR externa (almacenada en el depósito de claves)',
+    });
+    const existingKey = loadOcrApiKeySecret() ?? (settings.get_string('ocr-api-key') || '');
+    if (existingKey) {
+      apiKeyRow.set_text(existingKey);
+      if (settings.get_string('ocr-api-key') && storeOcrApiKeySecret(existingKey))
+        settings.set_string('ocr-api-key', '');
+    }
+    apiKeyRow.connect('changed', () => {
+      const val = apiKeyRow.get_text();
+      if (storeOcrApiKeySecret(val))
+        settings.set_string('ocr-api-key', '');
+    });
+    ocrGroup.add(apiKeyRow);
+
     addEntry(ocrGroup, 'ocr-api-model', 'Modelo API OCR (ej. gpt-4o-mini)');
+    addSwitch(
+      ocrGroup,
+      'ocr-cache-enabled',
+      'Guardar caché local de resultados OCR',
+      'Desactívalo si extraes texto de documentos confidenciales.',
+    );
+
+    const clearCacheRow = new Adw.ActionRow({
+      title: 'Caché local de OCR',
+      subtitle: 'Elimina los textos extraídos guardados en disco.',
+    });
+    const clearCacheBtn = new Gtk.Button({
+      label: 'Vaciar caché',
+      valign: Gtk.Align.CENTER,
+    });
+    clearCacheBtn.connect('clicked', () => {
+      const removed = clearLocalOcrCache();
+      clearCacheRow.set_subtitle(`Caché vaciada (${removed} archivos eliminados).`);
+    });
+    clearCacheRow.add_suffix(clearCacheBtn);
+    ocrGroup.add(clearCacheRow);
     page.add(ocrGroup);
 
     const recGroup = new Adw.PreferencesGroup({

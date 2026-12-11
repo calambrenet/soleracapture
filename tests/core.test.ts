@@ -10,6 +10,7 @@ import {
   clampZoom,
   computeHudPosition,
   computeThumbnailPosition,
+  createShmTempPath,
   detectNewlyPressedButtons,
   ensureUniquePath,
   expandHomeDir,
@@ -17,6 +18,7 @@ import {
   findPrimaryMonitorIndex,
   formatFilename,
   formatRecordClock,
+  getPrivateTempDir,
   mergeKeybindingBackup,
   normalizeRect,
   parseShotArgs,
@@ -98,6 +100,12 @@ assertEq(
   ensureUniquePath('/tmp/shot.png', p => existing.has(p)),
   '/tmp/shot_2.png',
   'ensureUniquePath appends incrementing suffix on collision',
+);
+const privTmp = createShmTempPath('unit');
+assertEq(
+  privTmp.startsWith(`${getPrivateTempDir()}/`),
+  true,
+  'createShmTempPath writes inside private user-only temp dir (0700)',
 );
 
 // 6. parseShotArgs

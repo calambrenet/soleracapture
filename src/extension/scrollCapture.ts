@@ -3,7 +3,7 @@ import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { atomicWriteBytesAsync, Rect, rectsIntersect, removeDirRecursive } from '../shared/core';
+import { atomicWriteBytesAsync, getPrivateTempDir, Rect, rectsIntersect, removeDirRecursive } from '../shared/core';
 
 export class ScrollCaptureSession {
   private border: any = null;
@@ -23,9 +23,8 @@ export class ScrollCaptureSession {
     private onFinish: (sessionDir: string, frameCount: number) => void,
     private onCancel: () => void,
   ) {
-    const base = GLib.file_test('/dev/shm', GLib.FileTest.IS_DIR) ? '/dev/shm' : GLib.get_tmp_dir();
-    this.sessionDir = GLib.build_filenamev([base, `soleracapture-scroll-${Date.now()}`]);
-    Gio.File.new_for_path(this.sessionDir).make_directory_with_parents(null);
+    this.sessionDir = GLib.build_filenamev([getPrivateTempDir(), `scroll-${Date.now()}`]);
+    GLib.mkdir_with_parents(this.sessionDir, 0o700);
   }
 
   start(): void {
