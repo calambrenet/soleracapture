@@ -146,12 +146,18 @@ function main(): number {
     }
     const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir();
     const out = outputPath || resolveSavePath('', 'SoleraScroll_%Y-%m-%d_%H-%M-%S.png', pictures);
+    let stitchResult: { skippedJumps: number } = { skippedJumps: 0 };
     try {
-      stitchFramesToPng(frames, out);
+      stitchResult = stitchFramesToPng(frames, out);
     } finally {
       removeDirRecursive(targetPath);
     }
-    notifySavedFile('SoleraCapture', `Captura con scroll guardada: ${GLib.path_get_basename(out)}`, out);
+    const base = GLib.path_get_basename(out);
+    const body =
+      stitchResult.skippedJumps > 0
+        ? `Captura con scroll guardada (${base}) · Aviso: se omitieron ${stitchResult.skippedJumps} saltos rápidos`
+        : `Captura con scroll guardada: ${base}`;
+    notifySavedFile('SoleraCapture', body, out);
     return runThumbnailApp({ imagePath: out, timeoutSec, isTemp: false });
   }
 

@@ -6,6 +6,7 @@ import GLib from 'gi://GLib';
 export interface ShiftMatch {
   dy: number;
   meanDiff: number;
+  zeroDiff: number;
 }
 
 /**
@@ -20,10 +21,8 @@ export function findVerticalShift(
   rowstride: number,
   channels: number,
 ): ShiftMatch {
-  const marginY = Math.min(Math.floor(height * 0.12), 48);
   const marginX = Math.min(Math.floor(width * 0.08), 32);
   const sampleStepX = Math.max(1, Math.floor((width - marginX * 2) / 48));
-  const sampleStepY = Math.max(1, Math.floor(height / 80));
 
   const rowDiff = (yPrev: number, yNext: number): number => {
     let sum = 0;
@@ -43,11 +42,16 @@ export function findVerticalShift(
   };
 
   const evaluateShift = (dy: number): number => {
-    const startNext = Math.max(marginY, marginY - dy);
-    const endNext = Math.min(height - marginY, height - marginY - dy);
-    const overlap = endNext - startNext;
-    if (overlap < Math.max(16, Math.floor(height * 0.18)))
+    const rawStart = Math.max(0, -dy);
+    const rawEnd = Math.min(height, height - dy);
+    const rawOverlap = rawEnd - rawStart;
+    if (rawOverlap < Math.max(16, Math.floor(height * 0.08)))
       return 255;
+
+    const edgePad = Math.min(12, Math.floor(rawOverlap * 0.1));
+    const startNext = rawStart + edgePad;
+    const endNext = rawEnd - edgePad;
+    const sampleStepY = Math.max(1, Math.floor((endNext - startNext) / 48));
 
     let total = 0;
     let rows = 0;
@@ -61,9 +65,9 @@ export function findVerticalShift(
   // Fast check for unchanged frame
   const zeroDiff = evaluateShift(0);
   if (zeroDiff < 1.5)
-    return { dy: 0, meanDiff: zeroDiff };
+    return { dy: 0, meanDiff: zeroDiff, zeroDiff };
 
-  const maxShift = Math.floor(height * 0.78);
+  const maxShift = Math.floor(height * 0.92);
   let bestDy = 0;
   let bestDiff = zeroDiff;
 
@@ -89,10 +93,13 @@ export function findVerticalShift(
     }
   }
 
-  return { dy: bestDy, meanDiff: bestDiff };
+  return { dy: bestDy, meanDiff: bestDiff, zeroDiff };
 }
 
-export function stitchFramesToPng(framePaths: string[], outPath: string): { path: string; width: number; height: number; usedFrames: number } {
+export function stitchFramesToPng(
+  framePaths: string[],
+  outPath: string,
+): { path: string; width: number; height: number; usedFrames: number; skippedJumps: number } {
   if (framePaths.length === 0)
     throw new Error('No hay fotogramas para unir');
 
@@ -103,6 +110,7 @@ export function stitchFramesToPng(framePaths: string[], outPath: string): { path
   const placements: Array<{ path: string; y: number }> = [{ path: framePaths[0], y: 0 }];
   let prevPixels: Uint8Array = firstPix.get_pixels();
   let curY = 0;
+  let skippedJumps = 0;
 
   for (let i = 1; i < framePaths.length; i++) {
     const pix = GdkPixbuf.Pixbuf.new_from_file(framePaths[i]);
@@ -118,9 +126,14 @@ export function stitchFramesToPng(framePaths: string[], outPath: string): { path
       pix.get_n_channels(),
     );
 
-    // Skip unchanged or low-confidence jumps
-    if (Math.abs(match.dy) < 4 || match.meanDiff > 28)
+    if (match.zeroDiff < 2.5)
       continue;
+
+    // Report large jumps that could not be aligned instead of silently dropping them
+    if (Math.abs(match.dy) < 4 || match.meanDiff > 16) {
+      skippedJumps++;
+      continue;
+    }
 
     curY += match.dy;
     placements.push({ path: framePaths[i], y: curY });
@@ -151,7 +164,7 @@ export function stitchFramesToPng(framePaths: string[], outPath: string): { path
     parent.make_directory_with_parents(null);
   outSurface.writeToPNG(outPath);
 
-  return { path: outPath, width, height: totalHeight, usedFrames: placements.length };
+  return { path: outPath, width, height: totalHeight, usedFrames: placements.length, skippedJumps };
 }
 
 export function listSortedFrames(dirPath: string): string[] {

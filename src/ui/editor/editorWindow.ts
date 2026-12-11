@@ -203,10 +203,30 @@ export function runEditorApp(opts: EditorOptions): number {
 
     const wmPopover = new Gtk.Popover();
     const wmBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 6, margin_top: 8, margin_bottom: 8, margin_start: 8, margin_end: 8 });
+    const wmSurfaceCache = new Map<string, any>();
+    const syncWatermarkSurface = () => {
+      const wm = history.current.watermark;
+      if (wm.preset === 'image' && wm.imagePath) {
+        let cached = wmSurfaceCache.get(wm.imagePath);
+        if (!cached) {
+          try {
+            cached = loadImageSurface(wm.imagePath);
+            wmSurfaceCache.set(wm.imagePath, cached);
+          } catch {
+            cached = null;
+          }
+        }
+        wmSurface = cached ?? null;
+      } else {
+        wmSurface = null;
+      }
+    };
+
     const setWmPreset = (preset: WatermarkPreset, imagePath = '') => {
       const next = cloneData(history.current);
       next.watermark = { ...next.watermark, preset, imagePath };
       history.push(next);
+      syncWatermarkSurface();
       syncButtons();
       canvas.queue_draw();
       wmPopover.popdown();
@@ -216,10 +236,7 @@ export function runEditorApp(opts: EditorOptions): number {
       b.connect('clicked', fn);
       wmBox.append(b);
     };
-    addWmBtn('Sin marca de agua', () => {
-      wmSurface = null;
-      setWmPreset('none');
-    });
+    addWmBtn('Sin marca de agua', () => setWmPreset('none'));
     addWmBtn('Preset: Activar Solera', () => setWmPreset('activate-solera'));
     addWmBtn('Preset: Fecha y hora', () => setWmPreset('timestamp'));
     addWmBtn('Imagen PNG / JPG…', () => {
@@ -230,7 +247,7 @@ export function runEditorApp(opts: EditorOptions): number {
           const f = dialog.open_finish(res);
           const p = f?.get_path();
           if (p) {
-            wmSurface = loadImageSurface(p);
+            wmSurfaceCache.set(p, loadImageSurface(p));
             setWmPreset('image', p);
           }
         } catch {}
@@ -245,18 +262,18 @@ export function runEditorApp(opts: EditorOptions): number {
     });
     header.pack_start(wmBtn);
 
-    // Right: OCR, Pin, Copy, SDR/HDR format selector, Save
+    // Right: OCR, Pin, Copy, SDR format selector, Save
     const EXPORT_MODES: ExportColorMode[] = hasHeifEncoder()
-      ? ['sdr-png', 'hdr-heic', 'hdr-avif']
+      ? ['sdr-png', 'sdr-heic', 'sdr-avif']
       : ['sdr-png'];
     const EXPORT_LABELS = hasHeifEncoder()
-      ? ['PNG (SDR)', 'HEIC (HDR)', 'AVIF (HDR)']
-      : ['PNG (SDR)'];
+      ? ['PNG', 'HEIC', 'AVIF']
+      : ['PNG'];
     let exportMode: ExportColorMode = 'sdr-png';
 
     const formatDrop = Gtk.DropDown.new_from_strings(EXPORT_LABELS);
     formatDrop.set_selected(0);
-    formatDrop.set_tooltip_text('Formato de exportación SDR / HDR');
+    formatDrop.set_tooltip_text('Formato de exportación (PNG / HEIC / AVIF)');
     formatDrop.connect('notify::selected', () => {
       exportMode = EXPORT_MODES[formatDrop.get_selected()] ?? 'sdr-png';
     });
@@ -310,7 +327,15 @@ export function runEditorApp(opts: EditorOptions): number {
       cr.save();
       cr.translate(viewOffX, viewOffY);
       cr.scale(viewScale, viewScale);
-      renderEditorScene(cr, baseSurface, history.current, draft, selectedId, wmSurface);
+      const displayState = movePreview
+        ? {
+            ...history.current,
+            annotations: history.current.annotations.map(a =>
+              a.id === movePreview!.id ? movePreview! : a,
+            ),
+          }
+        : history.current;
+      renderEditorScene(cr, baseSurface, displayState, draft, selectedId, wmSurface);
 
       // Show crop frame overlay if active or dragging crop
       const crop = draftCrop ?? history.current.crop;
@@ -348,6 +373,7 @@ export function runEditorApp(opts: EditorOptions): number {
     // Drag gesture for shapes, pen, highlighter, mosaic, spotlight, crop, and moving selected objects
     let dragOrigin = { x: 0, y: 0 };
     let moveBase: Annotation | null = null;
+    let movePreview: Annotation | null = null;
     const drag = new Gtk.GestureDrag();
 
     drag.connect('drag-begin', (_g: any, sx: number, sy: number) => {
@@ -357,6 +383,7 @@ export function runEditorApp(opts: EditorOptions): number {
         const hit = hitTestAnnotation(history.current.annotations, dragOrigin.x, dragOrigin.y);
         selectedId = hit ? hit.id : null;
         moveBase = hit ? cloneData(hit) : null;
+        movePreview = null;
         canvas.queue_draw();
         return;
       }
@@ -460,11 +487,7 @@ export function runEditorApp(opts: EditorOptions): number {
       const curY = Math.max(0, Math.min(imgH, dragOrigin.y + dy));
 
       if (activeTool === 'select' && moveBase) {
-        const moved = translateAnnotation(moveBase, dx, dy);
-        const list = history.current.annotations;
-        const idx = list.findIndex(a => a.id === moveBase!.id);
-        if (idx >= 0)
-          list[idx] = moved;
+        movePreview = translateAnnotation(moveBase, dx, dy);
         canvas.queue_draw();
         return;
       }
@@ -501,12 +524,17 @@ export function runEditorApp(opts: EditorOptions): number {
 
     drag.connect('drag-end', (_g: any, ox: number, oy: number) => {
       if (activeTool === 'select' && moveBase) {
-        if (Math.hypot(ox, oy) > 2) {
+        if (Math.hypot(ox, oy) > 2 && movePreview) {
           const next = cloneData(history.current);
+          const idx = next.annotations.findIndex(a => a.id === moveBase!.id);
+          if (idx >= 0)
+            next.annotations[idx] = movePreview;
           history.push(next);
           syncButtons();
         }
         moveBase = null;
+        movePreview = null;
+        canvas.queue_draw();
         return;
       }
 
@@ -615,12 +643,14 @@ export function runEditorApp(opts: EditorOptions): number {
     undoBtn.connect('clicked', () => {
       history.undo();
       selectedId = null;
+      syncWatermarkSurface();
       syncButtons();
       canvas.queue_draw();
     });
     redoBtn.connect('clicked', () => {
       history.redo();
       selectedId = null;
+      syncWatermarkSurface();
       syncButtons();
       canvas.queue_draw();
     });
@@ -645,6 +675,7 @@ export function runEditorApp(opts: EditorOptions): number {
         if (shift) history.redo();
         else history.undo();
         selectedId = null;
+        syncWatermarkSurface();
         syncButtons();
         canvas.queue_draw();
         return true;

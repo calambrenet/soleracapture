@@ -196,7 +196,39 @@ makeStripedFrame(f2, 60);
 const stitchRes = stitchFramesToPng([f1, f2], stitchedOut);
 assertEq(stitchRes.usedFrames, 2, 'stitchFramesToPng uses both frames');
 assertEq(stitchRes.height, 240, 'stitchFramesToPng detects exact 60px scroll shift (180+60)');
+assertEq(stitchRes.skippedJumps, 0, 'stitchFramesToPng reports 0 skipped jumps on clean overlap');
 for (const p of [f1, f2, stitchedOut])
+  Gio.File.new_for_path(p).delete(null);
+
+// 10b. Stitcher handles 360px jump in 400px viewport and flags unaligned jumps
+const makeTallFrame = (path: string, scrollOffset: number) => {
+  const s = new Cairo.ImageSurface(Cairo.Format.ARGB32, 160, 400);
+  const cr = new Cairo.Context(s);
+  cr.setSourceRGBA(1, 1, 1, 1);
+  cr.rectangle(0, 0, 160, 400);
+  cr.fill();
+  for (let i = 0; i < 40; i++) {
+    const y = i * 24 - scrollOffset;
+    cr.setSourceRGBA(((i * 53) % 255) / 255, ((i * 97) % 255) / 255, ((i * 131) % 255) / 255, 1);
+    cr.rectangle(16 + (i % 5) * 18, y, 72, 12);
+    cr.fill();
+  }
+  cr.$dispose();
+  s.writeToPNG(path);
+};
+const t1 = GLib.build_filenamev([GLib.get_tmp_dir(), `sc-tall-1-${Date.now()}.png`]);
+const t2 = GLib.build_filenamev([GLib.get_tmp_dir(), `sc-tall-2-${Date.now()}.png`]);
+const t3 = GLib.build_filenamev([GLib.get_tmp_dir(), `sc-tall-3-${Date.now()}.png`]);
+const tallOut = GLib.build_filenamev([GLib.get_tmp_dir(), `sc-tall-out-${Date.now()}.png`]);
+makeTallFrame(t1, 0);
+makeTallFrame(t2, 360);
+makeTallFrame(t3, 1200); // >100% jump: zero overlap -> must be flagged in skippedJumps
+const tallRes = stitchFramesToPng([t1, t2], tallOut);
+assertEq(tallRes.height, 760, 'stitchFramesToPng handles 360px jump in 400px viewport (400+360)');
+assertEq(tallRes.skippedJumps, 0, '360px jump aligned cleanly without skipping');
+const skipRes = stitchFramesToPng([t1, t3], tallOut);
+assertEq(skipRes.skippedJumps, 1, 'unalignable >100% jump increments skippedJumps warning counter');
+for (const p of [t1, t2, t3, tallOut])
   Gio.File.new_for_path(p).delete(null);
 
 // 11. Phase 5 GStreamer recording pipeline builder (property-based, no string interpolation)
@@ -250,26 +282,26 @@ assertEq(
   'mergeKeybindingBackup preserves old keys and snapshots newly added keys',
 );
 
-assertEq(replaceExtension('/tmp/shot.png', 'hdr-heic'), '/tmp/shot.heic', 'replaceExtension -> heic');
-assertEq(replaceExtension('/tmp/shot.png', 'hdr-avif'), '/tmp/shot.avif', 'replaceExtension -> avif');
+assertEq(replaceExtension('/tmp/shot.png', 'sdr-heic'), '/tmp/shot.heic', 'replaceExtension -> heic');
+assertEq(replaceExtension('/tmp/shot.png', 'sdr-avif'), '/tmp/shot.avif', 'replaceExtension -> avif');
 assertEq(t('capture.region', 'en'), 'Capture region (Print)', 'i18n EN');
 assertEq(t('capture.region', 'es'), 'Capturar región (Print)', 'i18n ES');
 
 if (hasHeifEncoder()) {
-  const hdrSrc = GLib.build_filenamev([GLib.get_tmp_dir(), `sc-hdr-src-${Date.now()}.png`]);
+  const sdrSrc = GLib.build_filenamev([GLib.get_tmp_dir(), `sc-sdr-src-${Date.now()}.png`]);
   const s = new Cairo.ImageSurface(Cairo.Format.ARGB32, 64, 64);
   const cr = new Cairo.Context(s);
   cr.setSourceRGBA(0.96, 0.62, 0.04, 1);
   cr.rectangle(0, 0, 64, 64);
   cr.fill();
   cr.$dispose();
-  s.writeToPNG(hdrSrc);
+  s.writeToPNG(sdrSrc);
 
-  const heicOut = convertExportColorMode(hdrSrc, hdrSrc, 'hdr-heic');
-  const avifOut = convertExportColorMode(hdrSrc, hdrSrc, 'hdr-avif');
-  assertEq(Gio.File.new_for_path(heicOut).query_exists(null), true, 'HDR HEIC file created');
-  assertEq(Gio.File.new_for_path(avifOut).query_exists(null), true, 'HDR AVIF file created');
-  for (const p of [hdrSrc, heicOut, avifOut])
+  const heicOut = convertExportColorMode(sdrSrc, sdrSrc, 'sdr-heic');
+  const avifOut = convertExportColorMode(sdrSrc, sdrSrc, 'sdr-avif');
+  assertEq(Gio.File.new_for_path(heicOut).query_exists(null), true, 'SDR HEIC file created');
+  assertEq(Gio.File.new_for_path(avifOut).query_exists(null), true, 'SDR AVIF file created');
+  for (const p of [sdrSrc, heicOut, avifOut])
     Gio.File.new_for_path(p).delete(null);
 }
 

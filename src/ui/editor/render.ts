@@ -48,7 +48,9 @@ function drawMosaic(cr: any, baseSurface: any, ann: Extract<Annotation, { kind: 
   cr.translate(ann.x, ann.y);
   cr.scale(w / smallW, h / smallH);
   cr.setSourceSurface(small, 0, 0);
-  cr.getSource().setFilter(ann.blur ? Cairo.Filter.BILINEAR : Cairo.Filter.NEAREST);
+  const pat = cr.getSource();
+  pat.setFilter(ann.blur ? Cairo.Filter.BILINEAR : Cairo.Filter.NEAREST);
+  pat.setExtend(Cairo.Extend.PAD);
   cr.paint();
   cr.restore();
 }
@@ -207,7 +209,11 @@ function drawWatermark(
   cr.save();
   const pad = 20;
 
-  if (wm.preset === 'image' && wmSurface) {
+  if (wm.preset === 'image') {
+    if (!wmSurface) {
+      cr.restore();
+      return;
+    }
     const sw = wmSurface.getWidth();
     const sh = wmSurface.getHeight();
     const maxW = width * 0.25;

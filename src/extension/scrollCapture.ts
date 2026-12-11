@@ -3,17 +3,19 @@ import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { atomicWriteBytesAsync, Rect, removeDirRecursive } from '../shared/core';
+import { atomicWriteBytesAsync, Rect, rectsIntersect, removeDirRecursive } from '../shared/core';
 
 export class ScrollCaptureSession {
   private border: any = null;
   private hud: any = null;
   private statusLabel: any = null;
+  private hudOverlapsRect = false;
   private timerId = 0;
   private capturing = false;
   private stopped = false;
   private frameCount = 0;
   private lastHash = '';
+  private pendingWrites: Array<Promise<unknown>> = [];
   private sessionDir: string;
 
   constructor(
@@ -62,9 +64,20 @@ export class ScrollCaptureSession {
     cancelBtn.connect('clicked', () => this.cancel());
     this.hud.add_child(cancelBtn);
 
-    const hudY = this.rect.y >= 56 ? this.rect.y - 48 : this.rect.y + this.rect.height + 10;
-    this.hud.set_position(Math.max(12, this.rect.x), Math.min(global.stage.height - 52, hudY));
+    const hudX = Math.max(12, this.rect.x);
+    const hudY = Math.min(
+      global.stage.height - 52,
+      this.rect.y >= 56 ? this.rect.y - 48 : this.rect.y + this.rect.height + 10,
+    );
+    this.hud.set_position(hudX, hudY);
     Main.layoutManager.uiGroup.add_child(this.hud);
+    const [, , hudW, hudH] = this.hud.get_preferred_size();
+    this.hudOverlapsRect = rectsIntersect(this.rect, {
+      x: hudX,
+      y: hudY,
+      width: hudW || 420,
+      height: hudH || 44,
+    });
 
     this.captureTick();
     // Poll every 320ms while the user scrolls naturally; duplicate frames are skipped by hash
@@ -88,13 +101,23 @@ export class ScrollCaptureSession {
     if (this.stopped)
       return;
     this.cleanupUi();
-    this.onFinish(this.sessionDir, this.frameCount);
+    const writes = this.pendingWrites.slice();
+    this.pendingWrites = [];
+    Promise.allSettled(writes).finally(() => {
+      this.onFinish(this.sessionDir, this.frameCount);
+    });
   }
 
   private captureTick(): void {
     if (this.capturing || this.stopped || this.frameCount >= 120)
       return;
     this.capturing = true;
+
+    // Hide the HUD if it overlaps the capture rectangle (e.g. full-height selections)
+    // so its changing frame counter never appears inside frames or causes false diffs.
+    const hideHud = this.hudOverlapsRect && Boolean(this.hud?.visible);
+    if (hideHud)
+      this.hud.hide();
 
     const shooter = new Shell.Screenshot();
     const stream = Gio.MemoryOutputStream.new_resizable();
@@ -106,6 +129,8 @@ export class ScrollCaptureSession {
       stream,
       (_src: any, res: any) => {
         this.capturing = false;
+        if (hideHud && !this.stopped)
+          this.hud?.show();
         if (this.stopped)
           return;
         try {
@@ -119,9 +144,10 @@ export class ScrollCaptureSession {
             const name = `frame-${String(this.frameCount).padStart(4, '0')}.png`;
             const targetPath = GLib.build_filenamev([this.sessionDir, name]);
             this.statusLabel?.set_text(`Scroll Capture · ${this.frameCount} fotogramas · Desplaza el contenido `);
-            atomicWriteBytesAsync(targetPath, bytes).catch(err =>
+            const writePromise = atomicWriteBytesAsync(targetPath, bytes).catch(err =>
               logError(err, 'SoleraCapture Scroll write'),
             );
+            this.pendingWrites.push(writePromise);
           }
         } catch (err) {
           logError(err, 'SoleraCapture Scroll');
