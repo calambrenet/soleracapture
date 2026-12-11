@@ -38,6 +38,24 @@
     border-radius: 8px;
 }
 
+.soleracapture-dim {
+    background-color: rgba(0, 0, 0, 0.42);
+}
+
+.soleracapture-dim-screen {
+    background-color: rgba(0, 0, 0, 0.50);
+}
+
+.soleracapture-selection-frame {
+    border: 2px solid rgba(245, 158, 11, 0.95);
+    background-color: transparent;
+}
+
+.soleracapture-selection-frame-screen {
+    border: 4px solid rgba(245, 158, 11, 0.95);
+    background-color: transparent;
+}
+
 .soleracapture-monitor-badge {
     background-color: rgba(18, 20, 24, 0.78);
     color: rgba(243, 244, 246, 0.78);

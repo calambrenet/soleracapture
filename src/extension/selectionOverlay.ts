@@ -13,6 +13,7 @@ import {
   CapturedWindowEntry,
   FrozenStage,
   pickColorAt,
+  pickColorExactAt,
 } from './compositorCapture';
 
 export type OverlayMode = 'region' | 'window' | 'screen' | 'color';
@@ -33,13 +34,18 @@ interface MonitorBadgeWidgets {
 
 export class SelectionOverlay {
   private root: any = null;
-  private canvas: any = null;
+  private dimTop: any = null;
+  private dimBottom: any = null;
+  private dimLeft: any = null;
+  private dimRight: any = null;
+  private selectionFrame: any = null;
   private hud: any = null;
   private loupe: any = null;
   private swatch: any = null;
   private loupeLabel: any = null;
   private monitorBadges: MonitorBadgeWidgets[] = [];
   private grab: any = null;
+  private monitorsChangedId = 0;
 
   private mode: OverlayMode;
   private frozen: FrozenStage;
@@ -56,6 +62,7 @@ export class SelectionOverlay {
   private selection: Rect | null = null;
   private lastHex = '#000000';
   private lastColorSampleMs = 0;
+  private pickingColor = false;
   private resolved = false;
   private resolveFn: ((res: OverlayResult) => void) | null = null;
 
@@ -98,14 +105,31 @@ export class SelectionOverlay {
       });
       this.root.add_child(bg);
 
-      this.canvas = new St.DrawingArea({
-        x: 0,
-        y: 0,
-        width: this.frozen.width,
-        height: this.frozen.height,
+      // 4 lightweight GPU-composited dimming bands + 1 border frame (no per-motion Cairo redraws)
+      const dimClass = this.mode === 'screen' ? 'soleracapture-dim-screen' : 'soleracapture-dim';
+      const makeDim = () =>
+        new St.Widget({
+          style_class: dimClass,
+          reactive: false,
+          visible: false,
+        });
+      this.dimTop = makeDim();
+      this.dimBottom = makeDim();
+      this.dimLeft = makeDim();
+      this.dimRight = makeDim();
+      this.selectionFrame = new St.Widget({
+        style_class:
+          this.mode === 'screen'
+            ? 'soleracapture-selection-frame-screen'
+            : 'soleracapture-selection-frame',
+        reactive: false,
+        visible: false,
       });
-      this.canvas.connect('repaint', (area: any) => this.drawOverlay(area));
-      this.root.add_child(this.canvas);
+      this.root.add_child(this.dimTop);
+      this.root.add_child(this.dimBottom);
+      this.root.add_child(this.dimLeft);
+      this.root.add_child(this.dimRight);
+      this.root.add_child(this.selectionFrame);
 
       this.monitorBadges = [];
       if (this.mode === 'screen') {
@@ -148,7 +172,6 @@ export class SelectionOverlay {
       });
       this.root.add_child(this.hud);
 
-      // shortcut: Fase 1 loupe shows live color swatch + HEX + coords; upgrade to 9x9 pixel zoom grid in Fase 2
       this.loupe = new St.BoxLayout({
         style_class: 'soleracapture-loupe',
       });
@@ -164,7 +187,27 @@ export class SelectionOverlay {
       this.root.connect('key-press-event', (_a: any, ev: any) => this.onKeyPress(ev));
 
       Main.layoutManager.uiGroup.add_child(this.root);
-      this.grab = Main.pushModal(this.root);
+
+      try {
+        this.grab = Main.pushModal(this.root);
+      } catch (err) {
+        logError(err, 'SoleraCapture: pushModal falló');
+        this.finish({ kind: 'cancelled' });
+        return;
+      }
+
+      if (
+        !this.grab ||
+        (typeof this.grab.is_revoked === 'function' && this.grab.is_revoked()) ||
+        (typeof this.grab.get_seat_state === 'function' && this.grab.get_seat_state() === 0)
+      ) {
+        this.finish({ kind: 'cancelled' });
+        return;
+      }
+
+      this.monitorsChangedId = Main.layoutManager.connect('monitors-changed', () => {
+        this.finish({ kind: 'cancelled' });
+      });
 
       const initialMon = findMonitorAtPoint(this.monitors, px, py);
       this.selectedMonitorIdx = initialMon >= 0 ? initialMon : 0;
@@ -184,14 +227,27 @@ export class SelectionOverlay {
       return;
     this.resolved = true;
 
+    if (this.monitorsChangedId) {
+      try {
+        Main.layoutManager.disconnect(this.monitorsChangedId);
+      } catch {}
+      this.monitorsChangedId = 0;
+    }
     if (this.grab) {
-      Main.popModal(this.grab);
+      try {
+        Main.popModal(this.grab);
+      } catch {}
       this.grab = null;
     }
     if (this.root) {
       this.root.destroy();
       this.root = null;
     }
+    this.dimTop = null;
+    this.dimBottom = null;
+    this.dimLeft = null;
+    this.dimRight = null;
+    this.selectionFrame = null;
     this.monitorBadges = [];
     this.resolveFn?.(result);
     this.resolveFn = null;
@@ -210,6 +266,20 @@ export class SelectionOverlay {
     }
   }
 
+  private commitColorAt(x: number, y: number): void {
+    if (this.pickingColor || this.resolved)
+      return;
+    this.pickingColor = true;
+    pickColorExactAt(x, y)
+      .then(({ hex }) => {
+        this.lastHex = hex;
+        this.finish({ kind: 'color', hex });
+      })
+      .catch(() => {
+        this.finish({ kind: 'color', hex: this.lastHex });
+      });
+  }
+
   private onButtonPress(event: any): number {
     const button = event.get_button();
     if (button === Clutter.BUTTON_SECONDARY) {
@@ -224,7 +294,7 @@ export class SelectionOverlay {
     this.curY = y;
 
     if (this.mode === 'color') {
-      this.finish({ kind: 'color', hex: this.lastHex });
+      this.commitColorAt(x, y);
       return Clutter.EVENT_STOP;
     }
 
@@ -303,8 +373,6 @@ export class SelectionOverlay {
 
   private onKeyPress(event: any): number {
     const key = event.get_key_symbol();
-    const state = event.get_state();
-    const step = (state & Clutter.ModifierType.SHIFT_MASK) ? 10 : 1;
 
     if (key === Clutter.KEY_Escape) {
       this.finish({ kind: 'cancelled' });
@@ -378,33 +446,15 @@ export class SelectionOverlay {
     }
 
     if ((key === Clutter.KEY_c || key === Clutter.KEY_C) && this.mode === 'color') {
-      this.finish({ kind: 'color', hex: this.lastHex });
+      this.commitColorAt(this.curX, this.curY);
       return Clutter.EVENT_STOP;
     }
 
     if (key === Clutter.KEY_Return || key === Clutter.KEY_KP_Enter) {
-      if (this.mode === 'region' && this.selection && this.selection.width >= 4 && this.selection.height >= 4)
-        this.finish({ kind: 'region', rect: this.selection });
-      else if (this.mode === 'window' && this.windows[this.selectedWindowIdx])
+      if (this.mode === 'window' && this.windows[this.selectedWindowIdx])
         this.finish({ kind: 'window', entry: this.windows[this.selectedWindowIdx] });
       else if (this.mode === 'color')
-        this.finish({ kind: 'color', hex: this.lastHex });
-      return Clutter.EVENT_STOP;
-    }
-
-    if (this.mode === 'region' && this.selection) {
-      if (key === Clutter.KEY_Left)
-        this.selection.x = Math.max(0, this.selection.x - step);
-      else if (key === Clutter.KEY_Right)
-        this.selection.x = Math.min(this.frozen.width - this.selection.width, this.selection.x + step);
-      else if (key === Clutter.KEY_Up)
-        this.selection.y = Math.max(0, this.selection.y - step);
-      else if (key === Clutter.KEY_Down)
-        this.selection.y = Math.min(this.frozen.height - this.selection.height, this.selection.y + step);
-      else
-        return Clutter.EVENT_PROPAGATE;
-
-      this.refreshUI();
+        this.commitColorAt(this.curX, this.curY);
       return Clutter.EVENT_STOP;
     }
 
@@ -453,12 +503,69 @@ export class SelectionOverlay {
     return { x: 0, y: 0, width: this.frozen.width, height: this.frozen.height };
   }
 
+  private updateDimBands(activeRect: Rect | null): void {
+    if (!this.dimTop || !this.dimBottom || !this.dimLeft || !this.dimRight || !this.selectionFrame)
+      return;
+
+    const w = this.frozen.width;
+    const h = this.frozen.height;
+
+    if (this.mode === 'color') {
+      this.dimTop.visible = false;
+      this.dimBottom.visible = false;
+      this.dimLeft.visible = false;
+      this.dimRight.visible = false;
+      this.selectionFrame.visible = false;
+      return;
+    }
+
+    if (!activeRect || activeRect.width <= 0 || activeRect.height <= 0) {
+      this.dimTop.set_position(0, 0);
+      this.dimTop.set_size(w, h);
+      this.dimTop.visible = true;
+      this.dimBottom.visible = false;
+      this.dimLeft.visible = false;
+      this.dimRight.visible = false;
+      this.selectionFrame.visible = false;
+      return;
+    }
+
+    const rx = Math.max(0, Math.min(w, Math.round(activeRect.x)));
+    const ry = Math.max(0, Math.min(h, Math.round(activeRect.y)));
+    const rr = Math.max(rx, Math.min(w, Math.round(activeRect.x + activeRect.width)));
+    const rb = Math.max(ry, Math.min(h, Math.round(activeRect.y + activeRect.height)));
+    const rw = rr - rx;
+    const rh = rb - ry;
+
+    this.dimTop.set_position(0, 0);
+    this.dimTop.set_size(w, ry);
+    this.dimTop.visible = ry > 0;
+
+    this.dimBottom.set_position(0, rb);
+    this.dimBottom.set_size(w, h - rb);
+    this.dimBottom.visible = h - rb > 0;
+
+    this.dimLeft.set_position(0, ry);
+    this.dimLeft.set_size(rx, rh);
+    this.dimLeft.visible = rx > 0 && rh > 0;
+
+    this.dimRight.set_position(rr, ry);
+    this.dimRight.set_size(w - rr, rh);
+    this.dimRight.visible = w - rr > 0 && rh > 0;
+
+    this.selectionFrame.set_position(rx, ry);
+    this.selectionFrame.set_size(rw, rh);
+    this.selectionFrame.visible = rw > 0 && rh > 0;
+  }
+
   private refreshUI(): void {
     if (!this.hud || !this.loupe)
       return;
 
+    let activeRect: Rect | null = null;
     if (this.mode === 'screen') {
       const mon = this.monitors[this.selectedMonitorIdx];
+      activeRect = mon?.rect ?? null;
       if (mon) {
         const rangeHint = this.monitors.length > 1 ? ` · Tab/1-${Math.min(9, this.monitors.length)}: cambiar` : '';
         this.hud.set_text(
@@ -491,6 +598,8 @@ export class SelectionOverlay {
         );
       }
     } else if (this.mode === 'region') {
+      if (this.selection && this.selection.width > 0 && this.selection.height > 0)
+        activeRect = this.selection;
       const dims = this.selection ? `${this.selection.width} × ${this.selection.height}  ·  ` : '';
       this.hud.set_text(`${dims}Arrastra para capturar · Tab: ventanas · Esc: cancelar`);
       this.swatch.visible = false;
@@ -502,6 +611,7 @@ export class SelectionOverlay {
       this.loupe.visible = true;
     } else if (this.mode === 'window') {
       const win = this.windows[this.selectedWindowIdx];
+      activeRect = win?.rect ?? null;
       if (win) {
         const tag = win.isOccluded ? ' [Ocluida]' : '';
         this.hud.set_text(
@@ -517,6 +627,8 @@ export class SelectionOverlay {
       this.loupe.visible = true;
     }
 
+    this.updateDimBands(activeRect);
+
     const activeMon = this.getActiveMonitorRect();
     const [, , hudNatW] = this.hud.get_preferred_size();
     const hudPos = computeHudPosition(activeMon, hudNatW || this.hud.width || 480, 24);
@@ -528,47 +640,5 @@ export class SelectionOverlay {
       Math.max(activeMon.x + 8, Math.round(lx)),
       Math.max(activeMon.y + 8, Math.round(ly)),
     );
-
-    this.canvas?.queue_repaint();
-  }
-
-  private drawOverlay(area: any): void {
-    const cr = area.get_context();
-    const [w, h] = area.get_surface_size();
-
-    let activeRect: Rect | null = null;
-    if (this.mode === 'region' && this.selection && this.selection.width > 0 && this.selection.height > 0)
-      activeRect = this.selection;
-    else if (this.mode === 'window' && this.windows[this.selectedWindowIdx])
-      activeRect = this.windows[this.selectedWindowIdx].rect;
-    else if (this.mode === 'screen' && this.monitors[this.selectedMonitorIdx])
-      activeRect = this.monitors[this.selectedMonitorIdx].rect;
-
-    if (this.mode !== 'color') {
-      cr.setSourceRGBA(0, 0, 0, this.mode === 'screen' ? 0.50 : 0.42);
-      cr.rectangle(0, 0, w, h);
-      if (activeRect) {
-        // Cut out the active selection/window/monitor using even-odd fill rule
-        cr.setFillRule(1); // CAIRO_FILL_RULE_EVEN_ODD
-        cr.rectangle(activeRect.x, activeRect.y, activeRect.width, activeRect.height);
-      }
-      cr.fill();
-    }
-
-    if (activeRect) {
-      const lineW = this.mode === 'screen' ? 4 : 2;
-      const inset = lineW / 2;
-      cr.setSourceRGBA(0.96, 0.62, 0.04, 0.95);
-      cr.setLineWidth(lineW);
-      cr.rectangle(
-        activeRect.x + inset,
-        activeRect.y + inset,
-        Math.max(0, activeRect.width - lineW),
-        Math.max(0, activeRect.height - lineW),
-      );
-      cr.stroke();
-    }
-
-    cr.$dispose();
   }
 }

@@ -66,7 +66,7 @@ export class KeybindingManager {
       keyName,
       this.settings,
       Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
-      Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
+      Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP,
       handler,
     );
     this.registeredNames.push(keyName);

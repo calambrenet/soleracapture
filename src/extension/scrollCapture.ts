@@ -3,7 +3,7 @@ import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { atomicWriteBytes, Rect, removeDirRecursive } from '../shared/core';
+import { atomicWriteBytesAsync, Rect, removeDirRecursive } from '../shared/core';
 
 export class ScrollCaptureSession {
   private border: any = null;
@@ -117,8 +117,11 @@ export class ScrollCaptureSession {
             this.lastHash = hash;
             this.frameCount++;
             const name = `frame-${String(this.frameCount).padStart(4, '0')}.png`;
-            atomicWriteBytes(GLib.build_filenamev([this.sessionDir, name]), bytes);
+            const targetPath = GLib.build_filenamev([this.sessionDir, name]);
             this.statusLabel?.set_text(`Scroll Capture · ${this.frameCount} fotogramas · Desplaza el contenido `);
+            atomicWriteBytesAsync(targetPath, bytes).catch(err =>
+              logError(err, 'SoleraCapture Scroll write'),
+            );
           }
         } catch (err) {
           logError(err, 'SoleraCapture Scroll');

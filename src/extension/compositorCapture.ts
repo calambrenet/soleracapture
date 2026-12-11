@@ -6,7 +6,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {
-  atomicWriteBytes,
+  atomicWriteBytesAsync,
   createShmTempPath,
   MonitorInfo,
   Rect,
@@ -94,6 +94,7 @@ export function listCaptureMonitors(): MonitorInfo[] {
 
 export function listCaptureWindows(): CapturedWindowEntry[] {
   const actors: any[] = global.get_window_actors();
+  const activeWorkspace = global.workspace_manager.get_active_workspace?.() ?? null;
   const activeWs = global.workspace_manager.get_active_workspace_index();
   const result: CapturedWindowEntry[] = [];
   const aboveRects: Array<{ rect: Rect; ws: number }> = [];
@@ -105,6 +106,8 @@ export function listCaptureWindows(): CapturedWindowEntry[] {
     if (!metaWin || metaWin.is_skip_taskbar() || metaWin.minimized)
       continue;
     if (!VALID_WINDOW_TYPES.has(metaWin.get_window_type()))
+      continue;
+    if (activeWorkspace && metaWin.located_on_workspace && !metaWin.located_on_workspace(activeWorkspace))
       continue;
 
     const frame = metaWin.get_frame_rect();
@@ -249,6 +252,22 @@ export function pickColorAt(x: number, y: number): Promise<{ r: number; g: numbe
   });
 }
 
+export async function pickColorExactAt(
+  x: number,
+  y: number,
+): Promise<{ r: number; g: number; b: number; hex: string }> {
+  // Wait briefly if a live hover sample is currently in flight so click reads the exact pixel
+  for (let attempt = 0; attempt < 6 && pickColorInFlight; attempt++) {
+    await new Promise<void>(r => {
+      GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
+        r();
+        return GLib.SOURCE_REMOVE;
+      });
+    });
+  }
+  return pickColorAt(x, y);
+}
+
 export function copyTextToClipboard(text: string): void {
   St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
 }
@@ -316,9 +335,9 @@ export function notifySavedInShell(title: string, body: string, filePath: string
   }
 }
 
-export function deliverCapture(pngBytes: any, settings: any, tempFile: boolean): string {
+export async function deliverCapture(pngBytes: any, settings: any, tempFile: boolean): Promise<string> {
   if (tempFile)
-    return atomicWriteBytes(createShmTempPath('soleracapture'), pngBytes);
+    return atomicWriteBytesAsync(createShmTempPath('soleracapture'), pngBytes);
 
   const copied = settings.get_boolean('copy-to-clipboard');
   const shouldSave = settings.get_boolean('save-to-file');
@@ -335,7 +354,7 @@ export function deliverCapture(pngBytes: any, settings: any, tempFile: boolean):
       settings.get_string('filename-template'),
       pictures,
     );
-    atomicWriteBytes(savedPath, pngBytes);
+    await atomicWriteBytesAsync(savedPath, pngBytes);
   }
 
   // Always notify with an "Abrir" action button whenever a file is saved
@@ -352,7 +371,7 @@ export function deliverCapture(pngBytes: any, settings: any, tempFile: boolean):
 
   const uiBin = showThumb ? resolveUiBinary() : null;
   if (uiBin && GLib.file_test(uiBin, GLib.FileTest.IS_EXECUTABLE)) {
-    const thumbPath = savedPath || atomicWriteBytes(createShmTempPath('soleracapture-thumb'), pngBytes);
+    const thumbPath = savedPath || (await atomicWriteBytesAsync(createShmTempPath('soleracapture-thumb'), pngBytes));
     const args = [
       uiBin,
       '--thumbnail',

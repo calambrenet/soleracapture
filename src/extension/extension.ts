@@ -33,10 +33,14 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   private clickHighlighter: ClickHighlighter | null = null;
   private activeOverlay: SelectionOverlay | null = null;
   private activeScroll: ScrollCaptureSession | null = null;
+  private enabled = false;
+  private openingOverlay = false;
   private recordingActive = false;
   private recordingSender = '';
 
   enable(): void {
+    this.enabled = true;
+    this.openingOverlay = false;
     this.settings = this.getSettings();
 
     const trigger = (fn: () => Promise<unknown>) => {
@@ -80,6 +84,8 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   }
 
   disable(): void {
+    this.enabled = false;
+    this.openingOverlay = false;
     this.clickHighlighter?.destroy();
     this.clickHighlighter = null;
     this.activeOverlay?.close();
@@ -168,15 +174,19 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   }
 
   async selectRegionInteractive(): Promise<Rect | null> {
-    if (this.activeOverlay || this.activeScroll)
+    if (!this.enabled || this.openingOverlay || this.activeOverlay || this.activeScroll)
       return null;
-    const frozen = await captureFrozenStage();
-    const overlay = new SelectionOverlay('region', frozen, listCaptureWindows(), listCaptureMonitors());
-    this.activeOverlay = overlay;
+    this.openingOverlay = true;
     try {
+      const frozen = await captureFrozenStage();
+      if (!this.enabled)
+        return null;
+      const overlay = new SelectionOverlay('region', frozen, listCaptureWindows(), listCaptureMonitors());
+      this.activeOverlay = overlay;
       const res = await overlay.open();
       return res.kind === 'region' ? res.rect : null;
     } finally {
+      this.openingOverlay = false;
       this.activeOverlay = null;
     }
   }
@@ -211,19 +221,23 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   }
 
   async captureScrollInteractive(): Promise<void> {
-    if (this.activeOverlay || this.activeScroll)
+    if (!this.enabled || this.openingOverlay || this.activeOverlay || this.activeScroll)
       return;
 
-    const frozen = await captureFrozenStage();
-    const overlay = new SelectionOverlay('region', frozen, listCaptureWindows(), listCaptureMonitors());
-    this.activeOverlay = overlay;
-    let res: any;
+    this.openingOverlay = true;
+    let res: any = null;
     try {
+      const frozen = await captureFrozenStage();
+      if (!this.enabled)
+        return;
+      const overlay = new SelectionOverlay('region', frozen, listCaptureWindows(), listCaptureMonitors());
+      this.activeOverlay = overlay;
       res = await overlay.open();
     } finally {
+      this.openingOverlay = false;
       this.activeOverlay = null;
     }
-    if (res.kind !== 'region')
+    if (!this.enabled || res?.kind !== 'region')
       return;
 
     const session = new ScrollCaptureSession(
@@ -269,18 +283,21 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   }
 
   private async runOverlay(mode: OverlayMode, tempFile: boolean, includeCursor = false): Promise<string> {
-    if (this.activeOverlay)
+    if (!this.enabled || this.openingOverlay || this.activeOverlay)
       return '';
 
-    const frozen = await captureFrozenStage();
-    const windows = mode === 'screen' ? [] : listCaptureWindows();
-    const monitors = listCaptureMonitors();
-    const overlay = new SelectionOverlay(mode, frozen, windows, monitors);
-    this.activeOverlay = overlay;
-
+    this.openingOverlay = true;
     try {
+      const frozen = await captureFrozenStage();
+      if (!this.enabled)
+        return '';
+      const windows = mode === 'screen' ? [] : listCaptureWindows();
+      const monitors = listCaptureMonitors();
+      const overlay = new SelectionOverlay(mode, frozen, windows, monitors);
+      this.activeOverlay = overlay;
+
       const result = await overlay.open();
-      if (result.kind === 'cancelled')
+      if (!this.enabled || result.kind === 'cancelled')
         return '';
 
       if (result.kind === 'color') {
@@ -291,7 +308,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
 
       if (result.kind === 'window') {
         const pngBytes = await captureWindowActor(result.entry.actor);
-        return deliverCapture(pngBytes, this.settings, tempFile);
+        return await deliverCapture(pngBytes, this.settings, tempFile);
       }
 
       const pngBytes = await compositeTextureToPng(
@@ -303,8 +320,9 @@ export default class SoleraCaptureExtension extends Extension implements Capture
         frozen.scale,
         includeCursor ? frozen.cursor : null,
       );
-      return deliverCapture(pngBytes, this.settings, tempFile);
+      return await deliverCapture(pngBytes, this.settings, tempFile);
     } finally {
+      this.openingOverlay = false;
       this.activeOverlay = null;
     }
   }

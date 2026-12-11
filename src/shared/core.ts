@@ -241,6 +241,36 @@ export function atomicWriteBytes(filePath: string, bytes: any): string {
   return filePath;
 }
 
+export function atomicWriteBytesAsync(filePath: string, bytes: any): Promise<string> {
+  return new Promise((resolve, reject) => {
+    try {
+      const file = Gio.File.new_for_path(filePath);
+      const parent = file.get_parent();
+      if (parent && !parent.query_exists(null))
+        parent.make_directory_with_parents(null);
+
+      const gbytes = bytes instanceof GLib.Bytes ? bytes : new GLib.Bytes(bytes);
+      file.replace_contents_bytes_async(
+        gbytes,
+        null,
+        false,
+        Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION,
+        null,
+        (_f: any, res: any) => {
+          try {
+            file.replace_contents_finish(res);
+            resolve(filePath);
+          } catch (err) {
+            reject(err);
+          }
+        },
+      );
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
 export function resolveUiBinary(): string {
   const localBin = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'soleracapture-ui']);
   if (GLib.file_test(localBin, GLib.FileTest.IS_EXECUTABLE))
