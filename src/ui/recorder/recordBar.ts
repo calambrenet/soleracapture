@@ -3,7 +3,16 @@ import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
-import { formatFilename, PIN_WINDOW_PREFIX, Rect } from '../../shared/core';
+import {
+  DBUS_NAME,
+  DBUS_PATH,
+  findPrimaryMonitorIndex,
+  formatFilename,
+  formatRecordClock,
+  MonitorInfo,
+  PIN_WINDOW_PREFIX,
+  Rect,
+} from '../../shared/core';
 import { installUiCss, notifySavedFile, sendDesktopNotification } from '../helpers';
 import { listMicrophones, RecordFormat, RecordOptions, ScreenRecorder } from './engine';
 
@@ -24,13 +33,54 @@ export interface RecordBarOptions {
 interface MonitorChoice {
   label: string;
   rect: Rect;
+  isPrimary: boolean;
 }
 
-function getMonitorChoices(): MonitorChoice[] {
+function getShellMonitors(): MonitorInfo[] | null {
+  try {
+    const res = Gio.DBus.session.call_sync(
+      DBUS_NAME,
+      DBUS_PATH,
+      DBUS_NAME,
+      'ListMonitors',
+      null,
+      new GLib.VariantType('(s)'),
+      Gio.DBusCallFlags.NONE,
+      2000,
+      null,
+    );
+    const json = res.deepUnpack()[0] as string;
+    const parsed = JSON.parse(json) as MonitorInfo[];
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function getMonitorChoices(): { choices: MonitorChoice[]; defaultIndex: number } {
+  const shellMonitors = getShellMonitors();
+  if (shellMonitors) {
+    const choices: MonitorChoice[] = shellMonitors.map(m => ({
+      label: m.isPrimary
+        ? `${m.name} · Principal (${m.rect.width}×${m.rect.height})`
+        : `${m.name} (${m.rect.width}×${m.rect.height})`,
+      rect: m.rect,
+      isPrimary: m.isPrimary,
+    }));
+    return {
+      choices,
+      defaultIndex: findPrimaryMonitorIndex(shellMonitors),
+    };
+  }
+
   const display = Gdk.Display.get_default();
   const list = display?.get_monitors?.();
-  if (!list)
-    return [{ label: 'Pantalla principal', rect: { x: 0, y: 0, width: 1920, height: 1080 } }];
+  if (!list) {
+    return {
+      choices: [{ label: 'Pantalla principal', rect: { x: 0, y: 0, width: 1920, height: 1080 }, isPrimary: true }],
+      defaultIndex: 0,
+    };
+  }
 
   const out: MonitorChoice[] = [];
   const count = list.get_n_items();
@@ -41,11 +91,39 @@ function getMonitorChoices(): MonitorChoice[] {
     out.push({
       label: `Pantalla ${i + 1} · ${name} (${g.width}×${g.height})`,
       rect: { x: g.x, y: g.y, width: g.width, height: g.height },
+      isPrimary: i === 0,
     });
   }
   return out.length > 0
-    ? out
-    : [{ label: 'Pantalla principal', rect: { x: 0, y: 0, width: 1920, height: 1080 } }];
+    ? { choices: out, defaultIndex: 0 }
+    : {
+        choices: [{ label: 'Pantalla principal', rect: { x: 0, y: 0, width: 1920, height: 1080 }, isPrimary: true }],
+        defaultIndex: 0,
+      };
+}
+
+function pushRecordingState(
+  active: boolean,
+  paused: boolean,
+  elapsedSec: number,
+  format: string,
+): boolean {
+  try {
+    Gio.DBus.session.call_sync(
+      DBUS_NAME,
+      DBUS_PATH,
+      DBUS_NAME,
+      'SetRecordingState',
+      new GLib.Variant('(bbus)', [active, paused, Math.max(0, Math.floor(elapsedSec)), format]),
+      null,
+      Gio.DBusCallFlags.NONE,
+      2000,
+      null,
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const FORMATS: RecordFormat[] = ['mp4', 'webm', 'mkv', 'gif', 'webp', 'apng'];
@@ -57,12 +135,6 @@ function defaultRecordPath(format: RecordFormat): string {
     GLib.get_home_dir();
   const base = formatFilename(`SoleraRecord_%Y-%m-%d_%H-%M-%S.png`).replace(/\.png$/, `.${format}`);
   return GLib.build_filenamev([videos, 'Screencasts', base]);
-}
-
-function formatClock(totalSec: number): string {
-  const m = Math.floor(totalSec / 60);
-  const s = totalSec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 export function runRecordBarApp(opts: RecordBarOptions): number {
@@ -81,12 +153,17 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     let micAudio = opts.micAudio;
     let selectedMicDevice = opts.micDevice;
     let recorder: ScreenRecorder | null = null;
+    let starting = false;
     let elapsedSec = 0;
     let tickId = 0;
+    let startDelayId = 0;
+    let controlSubId = 0;
+    let panelAttached = false;
+    let appHeld = false;
     let paused = false;
 
-    const monitors = getMonitorChoices();
-    let selectedMonitorIdx = 0;
+    const { choices: monitors, defaultIndex } = getMonitorChoices();
+    let selectedMonitorIdx = defaultIndex;
     const mics = listMicrophones();
     if (!selectedMicDevice && mics.length > 0)
       selectedMicDevice = mics[0].name;
@@ -115,7 +192,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
 
     // Monitor selector shown automatically when there is more than one screen
     const monitorDrop = Gtk.DropDown.new_from_strings(monitors.map(m => m.label));
-    monitorDrop.set_selected(0);
+    monitorDrop.set_selected(defaultIndex);
     monitorDrop.set_tooltip_text('Seleccionar pantalla a grabar');
     monitorDrop.visible = opts.target.kind === 'screen' && monitors.length > 1;
     monitorDrop.connect('notify::selected', () => {
@@ -204,18 +281,58 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     box.append(stopBtn);
     box.append(cancelBtn);
 
-    const stopTimer = () => {
+    const stopTimers = () => {
       if (tickId) {
         GLib.source_remove(tickId);
         tickId = 0;
       }
+      if (startDelayId) {
+        GLib.source_remove(startDelayId);
+        startDelayId = 0;
+      }
+    };
+
+    const unsubscribeControl = () => {
+      if (controlSubId) {
+        Gio.DBus.session.signal_unsubscribe(controlSubId);
+        controlSubId = 0;
+      }
+    };
+
+    const releaseAppHold = () => {
+      if (appHeld) {
+        appHeld = false;
+        app.release();
+      }
+    };
+
+    const clearPanelState = () => {
+      unsubscribeControl();
+      if (panelAttached) {
+        panelAttached = false;
+        pushRecordingState(false, false, 0, '');
+      }
+    };
+
+    const togglePause = () => {
+      if (!recorder)
+        return;
+      paused = recorder.togglePause();
+      pauseBtn.set_icon_name(paused ? 'media-playback-start-symbolic' : 'media-playback-pause-symbolic');
+      statusLabel.set_label(`${paused ? '❚❚' : '●'} ${formatRecordClock(elapsedSec)} (${format.toUpperCase()})`);
+      if (panelAttached)
+        pushRecordingState(true, paused, elapsedSec, format.toUpperCase());
     };
 
     const finishRecording = (discard: boolean) => {
-      stopTimer();
+      stopTimers();
+      clearPanelState();
+      starting = false;
       stopBtn.sensitive = false;
       pauseBtn.sensitive = false;
+
       if (!recorder) {
+        releaseAppHold();
         win.close();
         return;
       }
@@ -234,17 +351,63 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
             );
             print(savedPath);
           }
+          releaseAppHold();
           win.close();
         })
         .catch(err => {
           const msg = err instanceof Error ? err.message : String(err);
           sendDesktopNotification('SoleraCapture — Error al grabar', msg, 'dialog-error-symbolic');
           printerr(`SoleraCapture record stop: ${msg}`);
+          releaseAppHold();
           win.close();
         });
     };
 
+    const launchRecorder = (recOpts: RecordOptions) => {
+      recorder = new ScreenRecorder(recOpts);
+      recorder
+        .start()
+        .then(() => {
+          starting = false;
+          elapsedSec = 0;
+          paused = false;
+          statusLabel.set_label(`● ${formatRecordClock(0)} (${format.toUpperCase()})`);
+          if (panelAttached)
+            pushRecordingState(true, false, 0, format.toUpperCase());
+
+          tickId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
+            if (!paused) {
+              elapsedSec++;
+              statusLabel.set_label(`● ${formatRecordClock(elapsedSec)} (${format.toUpperCase()})`);
+              if (panelAttached)
+                pushRecordingState(true, false, elapsedSec, format.toUpperCase());
+              if (opts.durationSec > 0 && elapsedSec >= opts.durationSec) {
+                finishRecording(false);
+                return GLib.SOURCE_REMOVE;
+              }
+            }
+            return GLib.SOURCE_CONTINUE;
+          });
+        })
+        .catch(err => {
+          starting = false;
+          recorder = null;
+          clearPanelState();
+          statusLabel.set_label(`Error: ${err instanceof Error ? err.message : String(err)}`);
+          pauseBtn.visible = false;
+          stopBtn.visible = false;
+          startBtn.visible = true;
+          win.set_visible(true);
+          win.present();
+          releaseAppHold();
+        });
+    };
+
     const beginRecording = () => {
+      if (starting || recorder)
+        return;
+      starting = true;
+
       const outPath = opts.outputPath || defaultRecordPath(format);
       const resolvedTarget: RecordOptions['target'] =
         opts.target.kind === 'screen'
@@ -262,6 +425,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
         hdrTonemap: opts.hdrTonemap,
         outputPath: outPath,
         durationSec: opts.durationSec,
+        onExternalStop: () => finishRecording(false),
       };
 
       monitorDrop.visible = false;
@@ -274,45 +438,53 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       stopBtn.visible = true;
       statusLabel.set_label('Iniciando…');
 
-      recorder = new ScreenRecorder(recOpts);
-      recorder
-        .start()
-        .then(() => {
-          elapsedSec = 0;
-          statusLabel.set_label(`● ${formatClock(0)} (${format.toUpperCase()})`);
-          tickId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
-            if (!paused) {
-              elapsedSec++;
-              statusLabel.set_label(`● ${formatClock(elapsedSec)} (${format.toUpperCase()})`);
-              if (opts.durationSec > 0 && elapsedSec >= opts.durationSec) {
-                finishRecording(false);
-                return GLib.SOURCE_REMOVE;
-              }
-            }
-            return GLib.SOURCE_CONTINUE;
-          });
-        })
-        .catch(err => {
-          statusLabel.set_label(`Error: ${err instanceof Error ? err.message : String(err)}`);
-          pauseBtn.visible = false;
-          stopBtn.visible = false;
-          recorder = null;
+      panelAttached = pushRecordingState(true, false, 0, format.toUpperCase());
+      if (panelAttached) {
+        controlSubId = Gio.DBus.session.signal_subscribe(
+          DBUS_NAME,
+          DBUS_NAME,
+          'RecordingControl',
+          DBUS_PATH,
+          null,
+          Gio.DBusSignalFlags.NONE,
+          (_conn: any, _sender: any, _obj: any, _iface: any, _sig: any, params: any) => {
+            const action = params.deepUnpack()[0] as string;
+            if (action === 'toggle-pause')
+              togglePause();
+            else if (action === 'stop')
+              finishRecording(false);
+            else if (action === 'cancel')
+              finishRecording(true);
+          },
+        );
+
+        // Hide the floating control bar before capturing frame 0 so it never appears in the video
+        if (!appHeld) {
+          app.hold();
+          appHeld = true;
+        }
+        win.set_visible(false);
+        startDelayId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 180, () => {
+          startDelayId = 0;
+          launchRecorder(recOpts);
+          return GLib.SOURCE_REMOVE;
         });
+      } else {
+        // Standalone fallback without the GNOME Shell extension: keep floating bar visible
+        win.present();
+        launchRecorder(recOpts);
+      }
     };
 
     startBtn.connect('clicked', beginRecording);
-    pauseBtn.connect('clicked', () => {
-      if (!recorder)
-        return;
-      paused = recorder.togglePause();
-      pauseBtn.set_icon_name(paused ? 'media-playback-start-symbolic' : 'media-playback-pause-symbolic');
-      statusLabel.set_label(`${paused ? '❚❚' : '●'} ${formatClock(elapsedSec)} (${format.toUpperCase()})`);
-    });
+    pauseBtn.connect('clicked', togglePause);
     stopBtn.connect('clicked', () => finishRecording(false));
     cancelBtn.connect('clicked', () => finishRecording(true));
 
     win.connect('close-request', () => {
-      stopTimer();
+      stopTimers();
+      clearPanelState();
+      releaseAppHold();
       if (recorder) {
         const active = recorder;
         recorder = null;
@@ -321,9 +493,11 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       return false;
     });
 
-    win.present();
-    if (opts.autostart)
+    if (opts.autostart) {
       beginRecording();
+    } else {
+      win.present();
+    }
   });
 
   return app.run([]);

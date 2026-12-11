@@ -26,6 +26,9 @@ export const DBUS_IFACE_XML = `
     <method name="ListWindows">
       <arg type="s" direction="out" name="windowsJson"/>
     </method>
+    <method name="ListMonitors">
+      <arg type="s" direction="out" name="monitorsJson"/>
+    </method>
     <method name="PickColor">
       <arg type="s" direction="out" name="hex"/>
     </method>
@@ -44,6 +47,15 @@ export const DBUS_IFACE_XML = `
       <arg type="s" direction="in" name="body"/>
       <arg type="s" direction="in" name="filePath"/>
     </method>
+    <method name="SetRecordingState">
+      <arg type="b" direction="in" name="active"/>
+      <arg type="b" direction="in" name="paused"/>
+      <arg type="u" direction="in" name="elapsedSec"/>
+      <arg type="s" direction="in" name="format"/>
+    </method>
+    <signal name="RecordingControl">
+      <arg type="s" name="action"/>
+    </signal>
   </interface>
 </node>
 `;
@@ -139,6 +151,20 @@ export function computeHudPosition(
     x: targetRect.x + Math.round((targetRect.width - effectiveW) / 2),
     y: targetRect.y + topMargin,
   };
+}
+
+export function findPrimaryMonitorIndex(monitors: readonly MonitorInfo[]): number {
+  if (monitors.length === 0)
+    return 0;
+  const idx = monitors.findIndex(m => m.isPrimary);
+  return idx >= 0 ? idx : 0;
+}
+
+export function formatRecordClock(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec || 0));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 export function rgbToHex(r: number, g: number, b: number): string {

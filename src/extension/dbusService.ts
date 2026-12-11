@@ -1,21 +1,28 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import { DBUS_IFACE_XML, DBUS_NAME, DBUS_PATH, Rect, WindowInfo } from '../shared/core';
+import { DBUS_IFACE_XML, DBUS_NAME, DBUS_PATH, MonitorInfo, Rect, WindowInfo } from '../shared/core';
+
+export type RecordingControlAction = 'toggle-pause' | 'stop' | 'cancel';
 
 export interface CaptureServiceBackend {
   captureRegionInteractive(includeCursor: boolean, tempFile: boolean): Promise<string>;
   captureScreenDirect(includeCursor: boolean, tempFile: boolean): Promise<string>;
   captureWindow(windowId: number, includeCursor: boolean, tempFile: boolean): Promise<string>;
   listWindows(): WindowInfo[];
+  listMonitors(): MonitorInfo[];
   pickColorInteractive(): Promise<string>;
   selectRegionInteractive(): Promise<Rect | null>;
   getStageSize(): [number, number];
   notifySaved(title: string, body: string, filePath: string): void;
+  setRecordingState(active: boolean, paused: boolean, elapsedSec: number, format: string, sender: string): void;
+  onRecorderSenderVanished(sender: string): void;
 }
 
 export class CaptureDBusService {
   private exported: any = null;
   private ownerId = 0;
+  private recorderWatchId = 0;
+  private watchedSender = '';
 
   constructor(private backend: CaptureServiceBackend) {}
 
@@ -36,6 +43,7 @@ export class CaptureDBusService {
         );
       },
       ListWindows: (): string => JSON.stringify(this.backend.listWindows()),
+      ListMonitors: (): string => JSON.stringify(this.backend.listMonitors()),
       PickColorAsync: (_params: [], invocation: any) => {
         this.replyAsync(invocation, () => this.backend.pickColorInteractive());
       },
@@ -57,6 +65,18 @@ export class CaptureDBusService {
       NotifySaved: (title: string, body: string, filePath: string): void => {
         this.backend.notifySaved(title, body, filePath);
       },
+      SetRecordingStateAsync: (
+        [active, paused, elapsedSec, format]: [boolean, boolean, number, string],
+        invocation: any,
+      ) => {
+        const sender = invocation.get_sender?.() || '';
+        if (active && sender)
+          this.watchRecorderSender(sender);
+        else if (!active)
+          this.clearRecorderWatch();
+        this.backend.setRecordingState(active, paused, elapsedSec, format, sender);
+        invocation.return_value(null);
+      },
     };
 
     this.exported = Gio.DBusExportedObject.wrapJSObject(DBUS_IFACE_XML, impl);
@@ -71,7 +91,18 @@ export class CaptureDBusService {
     );
   }
 
+  emitRecordingControl(action: RecordingControlAction): void {
+    if (!this.exported)
+      return;
+    try {
+      this.exported.emit_signal('RecordingControl', new GLib.Variant('(s)', [action]));
+    } catch (err) {
+      logError(err, 'SoleraCapture: fallo al emitir señal RecordingControl');
+    }
+  }
+
   disable(): void {
+    this.clearRecorderWatch();
     if (this.exported) {
       this.exported.unexport();
       this.exported = null;
@@ -80,6 +111,32 @@ export class CaptureDBusService {
       Gio.bus_unown_name(this.ownerId);
       this.ownerId = 0;
     }
+  }
+
+  private watchRecorderSender(sender: string): void {
+    if (this.watchedSender === sender && this.recorderWatchId)
+      return;
+    this.clearRecorderWatch();
+    this.watchedSender = sender;
+    this.recorderWatchId = Gio.bus_watch_name(
+      Gio.BusType.SESSION,
+      sender,
+      Gio.BusNameWatcherFlags.NONE,
+      null,
+      () => {
+        const vanished = this.watchedSender;
+        this.clearRecorderWatch();
+        this.backend.onRecorderSenderVanished(vanished);
+      },
+    );
+  }
+
+  private clearRecorderWatch(): void {
+    if (this.recorderWatchId) {
+      Gio.bus_unwatch_name(this.recorderWatchId);
+      this.recorderWatchId = 0;
+    }
+    this.watchedSender = '';
   }
 
   private replyAsync(invocation: any, task: () => Promise<string>): void {

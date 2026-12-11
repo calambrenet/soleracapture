@@ -31,6 +31,8 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   private pinTracker: PinWindowTracker | null = null;
   private activeOverlay: SelectionOverlay | null = null;
   private activeScroll: ScrollCaptureSession | null = null;
+  private recordingActive = false;
+  private recordingSender = '';
 
   enable(): void {
     this.settings = this.getSettings();
@@ -56,6 +58,9 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       onScreen: () => trigger(() => this.captureScreenDirect(this.defaultCursor(), false)),
       onScroll: () => trigger(() => this.captureScrollInteractive()),
       onRecord: () => trigger(() => this.recordRegionInteractive()),
+      onRecordStop: () => this.dbus?.emitRecordingControl('stop'),
+      onRecordPauseToggle: () => this.dbus?.emitRecordingControl('toggle-pause'),
+      onRecordCancel: () => this.dbus?.emitRecordingControl('cancel'),
       onOcr: () => trigger(() => this.captureOcrInteractive()),
       onColor: () => trigger(() => this.pickColorInteractive()),
       onPreferences: () => this.openPreferences(),
@@ -75,6 +80,8 @@ export default class SoleraCaptureExtension extends Extension implements Capture
     this.activeOverlay = null;
     this.activeScroll?.cancel();
     this.activeScroll = null;
+    this.recordingActive = false;
+    this.recordingSender = '';
     this.pinTracker?.disable();
     this.pinTracker = null;
     this.dbus?.disable();
@@ -89,6 +96,10 @@ export default class SoleraCaptureExtension extends Extension implements Capture
 
   listWindows() {
     return listCaptureWindows().map(({ actor: _actor, ...info }) => info);
+  }
+
+  listMonitors() {
+    return listCaptureMonitors();
   }
 
   async captureRegionInteractive(includeCursor: boolean, tempFile: boolean): Promise<string> {
@@ -127,6 +138,26 @@ export default class SoleraCaptureExtension extends Extension implements Capture
     notifySavedInShell(title, body, filePath);
   }
 
+  setRecordingState(
+    active: boolean,
+    paused: boolean,
+    elapsedSec: number,
+    format: string,
+    sender: string,
+  ): void {
+    this.recordingActive = active;
+    this.recordingSender = active ? sender : '';
+    this.indicator?.setRecordingState(active, paused, elapsedSec, format);
+  }
+
+  onRecorderSenderVanished(sender: string): void {
+    if (this.recordingActive && (!this.recordingSender || this.recordingSender === sender)) {
+      this.recordingActive = false;
+      this.recordingSender = '';
+      this.indicator?.setRecordingState(false, false, 0, '');
+    }
+  }
+
   async selectRegionInteractive(): Promise<Rect | null> {
     if (this.activeOverlay || this.activeScroll)
       return null;
@@ -142,6 +173,10 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   }
 
   async recordRegionInteractive(): Promise<void> {
+    if (this.recordingActive) {
+      this.dbus?.emitRecordingControl('stop');
+      return;
+    }
     const args = [
       '--record',
       '--format',

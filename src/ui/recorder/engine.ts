@@ -21,6 +21,7 @@ export interface RecordOptions {
   hdrTonemap?: boolean;
   outputPath: string;
   durationSec: number;
+  onExternalStop?: () => void;
 }
 
 export function listMicrophones(): MicDevice[] {
@@ -178,10 +179,14 @@ function transcodeAnimation(inputMkv: string, outputPath: string, format: Record
 export class ScreenRecorder {
   private sessionPath: string | null = null;
   private streamSubId = 0;
+  private closedSubId = 0;
+  private busWatchId = 0;
   private pipeline: any = null;
   private tempMkvPath: string | null = null;
   private paused = false;
   private stopped = false;
+  private busGotEos = false;
+  private externallyClosed = false;
 
   constructor(private opts: RecordOptions) {
     Gst.init(null);
@@ -274,6 +279,19 @@ export class ScreenRecorder {
           },
         );
 
+        this.closedSubId = bus.signal_subscribe(
+          'org.gnome.Mutter.ScreenCast',
+          'org.gnome.Mutter.ScreenCast.Session',
+          'Closed',
+          this.sessionPath,
+          null,
+          Gio.DBusSignalFlags.NONE,
+          () => {
+            this.sessionPath = null;
+            this.handleExternalStop();
+          },
+        );
+
         bus.call_sync(
           'org.gnome.Mutter.ScreenCast',
           this.sessionPath,
@@ -304,16 +322,21 @@ export class ScreenRecorder {
     if (this.stopped)
       return Promise.resolve('');
     this.stopped = true;
+    this.removeBusWatch();
 
     return new Promise((resolve, reject) => {
       let gstError = '';
       if (this.pipeline) {
-        if (!discard) {
+        if (!discard && !this.busGotEos) {
+          if (this.paused) {
+            this.paused = false;
+            this.pipeline.set_state(Gst.State.PLAYING);
+          }
           this.pipeline.send_event(Gst.Event.new_eos());
           const bus = this.pipeline.get_bus();
           // Wait briefly for muxer to flush MP4/MKV header cleanly
           const msg = bus?.timed_pop_filtered(4 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR);
-          if (msg && msg.type === Gst.MessageType.ERROR) {
+          if (msg && msg.type === Gst.MessageType.ERROR && !this.externallyClosed) {
             const [err] = msg.parse_error();
             gstError = err?.message || 'Error en pipeline GStreamer';
           }
@@ -355,6 +378,24 @@ export class ScreenRecorder {
     });
   }
 
+  private handleExternalStop(): void {
+    if (this.stopped || this.externallyClosed)
+      return;
+    this.externallyClosed = true;
+    GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+      if (!this.stopped)
+        this.opts.onExternalStop?.();
+      return GLib.SOURCE_REMOVE;
+    });
+  }
+
+  private removeBusWatch(): void {
+    if (this.busWatchId) {
+      GLib.source_remove(this.busWatchId);
+      this.busWatchId = 0;
+    }
+  }
+
   private launchPipeline(nodeId: number): void {
     const isAnim = isAnimatedFormat(this.opts.format);
     const gstTarget = isAnim
@@ -367,6 +408,25 @@ export class ScreenRecorder {
     const micSrc = this.pipeline.get_by_name('micsrc');
     if (micSrc)
       micSrc.set_property('device', this.opts.micDevice || '@DEFAULT_SOURCE@');
+
+    const bus = this.pipeline.get_bus();
+    if (bus) {
+      this.busWatchId = bus.add_watch(GLib.PRIORITY_DEFAULT, (_b: any, msg: any) => {
+        if (msg.type === Gst.MessageType.EOS) {
+          this.busGotEos = true;
+          this.busWatchId = 0;
+          this.handleExternalStop();
+          return GLib.SOURCE_REMOVE;
+        }
+        if (msg.type === Gst.MessageType.ERROR) {
+          this.busWatchId = 0;
+          this.handleExternalStop();
+          return GLib.SOURCE_REMOVE;
+        }
+        return GLib.SOURCE_CONTINUE;
+      });
+    }
+
     this.pipeline.set_state(Gst.State.PLAYING);
   }
 
@@ -374,6 +434,10 @@ export class ScreenRecorder {
     if (this.streamSubId) {
       Gio.DBus.session.signal_unsubscribe(this.streamSubId);
       this.streamSubId = 0;
+    }
+    if (this.closedSubId) {
+      Gio.DBus.session.signal_unsubscribe(this.closedSubId);
+      this.closedSubId = 0;
     }
     if (this.sessionPath) {
       try {

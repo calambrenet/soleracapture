@@ -13,6 +13,10 @@ const STRINGS: Record<string, { es: string; en: string }> = {
   'menu.openDir': { es: 'Abrir carpeta de capturas', en: 'Open screenshots folder' },
   'menu.prefs': { es: 'Preferencias…', en: 'Preferences…' },
   'action.open': { es: 'Abrir', en: 'Open' },
+  'record.stop': { es: 'Detener y guardar grabación (Ctrl+Shift+Alt+R)', en: 'Stop and save recording (Ctrl+Shift+Alt+R)' },
+  'record.pause': { es: 'Pausar grabación', en: 'Pause recording' },
+  'record.resume': { es: 'Reanudar grabación', en: 'Resume recording' },
+  'record.cancel': { es: 'Cancelar y descartar grabación', en: 'Cancel and discard recording' },
 };
 
 export function detectLang(): Lang {
