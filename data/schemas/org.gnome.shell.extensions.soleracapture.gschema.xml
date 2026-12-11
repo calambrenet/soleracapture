@@ -82,10 +82,6 @@
       <default>false</default>
       <summary>Grabar micrófono por defecto</summary>
     </key>
-    <key name="record-hdr-tonemap" type="b">
-      <default>false</default>
-      <summary>Convertir HDR a SDR (BT.709) al grabar pantalla</summary>
-    </key>
     <key name="record-show-clicks" type="b">
       <default>true</default>
       <summary>Mostrar animación de clics de ratón durante la grabación</summary>

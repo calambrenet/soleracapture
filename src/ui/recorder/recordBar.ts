@@ -12,9 +12,10 @@ import {
   MonitorInfo,
   PIN_WINDOW_PREFIX,
   Rect,
+  WindowInfo,
 } from '../../shared/core';
 import { installUiCss, notifySavedFile, sendDesktopNotification } from '../helpers';
-import { listMicrophones, RecordFormat, RecordOptions, ScreenRecorder } from './engine';
+import { listMicrophones, MicDevice, RecordFormat, RecordOptions, ScreenRecorder } from './engine';
 
 export interface RecordBarOptions {
   target: { kind: 'screen' } | { kind: 'area'; rect: Rect } | { kind: 'window'; windowId: number };
@@ -25,7 +26,6 @@ export interface RecordBarOptions {
   desktopAudio: boolean;
   micAudio: boolean;
   micDevice: string;
-  hdrTonemap: boolean;
   outputPath: string;
   durationSec: number;
   autostart: boolean;
@@ -56,6 +56,52 @@ function getShellMonitors(): MonitorInfo[] | null {
   } catch {
     return null;
   }
+}
+
+function getShellWindows(): WindowInfo[] {
+  try {
+    const res = Gio.DBus.session.call_sync(
+      DBUS_NAME,
+      DBUS_PATH,
+      DBUS_NAME,
+      'ListWindows',
+      null,
+      new GLib.VariantType('(s)'),
+      Gio.DBusCallFlags.NONE,
+      2000,
+      null,
+    );
+    const json = res.deepUnpack()[0] as string;
+    const parsed = JSON.parse(json) as WindowInfo[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function selectRegionViaShellAsync(): Promise<Rect | null> {
+  return new Promise(resolve => {
+    Gio.DBus.session.call(
+      DBUS_NAME,
+      DBUS_PATH,
+      DBUS_NAME,
+      'SelectRegion',
+      null,
+      new GLib.VariantType('(iiii)'),
+      Gio.DBusCallFlags.NONE,
+      GLib.MAXINT32,
+      null,
+      (_conn: any, res: any) => {
+        try {
+          const out = Gio.DBus.session.call_finish(res);
+          const [x, y, width, height] = out.deepUnpack() as [number, number, number, number];
+          resolve(width >= 16 && height >= 16 ? { x, y, width, height } : null);
+        } catch {
+          resolve(null);
+        }
+      },
+    );
+  });
 }
 
 function getMonitorChoices(): { choices: MonitorChoice[]; defaultIndex: number } {
@@ -135,6 +181,8 @@ function pushRecordingState(
 }
 
 const FORMATS: RecordFormat[] = ['mp4', 'webm', 'mkv', 'gif', 'webp', 'apng'];
+type UiTargetMode = 'screen' | 'region' | 'window';
+const TARGET_MODES: UiTargetMode[] = ['screen', 'region', 'window'];
 
 function defaultRecordPath(format: RecordFormat): string {
   const videos =
@@ -160,22 +208,30 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     let showClicks = opts.showClicks;
     let desktopAudio = opts.desktopAudio;
     let micAudio = opts.micAudio;
-    let selectedMicDevice = opts.micDevice;
+    let selectedMicDevice = opts.micDevice || '@DEFAULT_SOURCE@';
     let recorder: ScreenRecorder | null = null;
     let starting = false;
     let elapsedSec = 0;
     let tickId = 0;
     let startDelayId = 0;
     let controlSubId = 0;
+    let extensionWatchId = 0;
     let panelAttached = false;
     let appHeld = false;
     let paused = false;
 
     const { choices: monitors, defaultIndex } = getMonitorChoices();
     let selectedMonitorIdx = defaultIndex;
-    const mics = listMicrophones();
-    if (!selectedMicDevice && mics.length > 0)
-      selectedMicDevice = mics[0].name;
+    let uiTargetMode: UiTargetMode = 'screen';
+    let selectedRegion: Rect | null = null;
+    let windowChoices: WindowInfo[] = [];
+    let selectedWindowIdx = 0;
+
+    const detectedMics = listMicrophones();
+    const micChoices: MicDevice[] =
+      detectedMics.length > 0
+        ? [{ name: '@DEFAULT_SOURCE@', label: 'Micrófono del sistema (predeterminado)' }, ...detectedMics]
+        : [];
 
     const win = new Gtk.ApplicationWindow({
       application: app,
@@ -199,13 +255,85 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
 
     const statusLabel = new Gtk.Label({ label: 'Grabar' });
 
-    // Monitor selector shown automatically when there is more than one screen
+    // Target mode dropdown (Screen / Region / Window) shown when launched without fixed CLI target
+    const targetDrop = Gtk.DropDown.new_from_strings(['Pantalla', 'Región', 'Ventana']);
+    targetDrop.set_selected(0);
+    targetDrop.set_tooltip_text('Qué grabar: pantalla completa, región o ventana');
+    targetDrop.visible = opts.target.kind === 'screen';
+
+    // Monitor selector shown automatically when recording screen with >1 monitor
     const monitorDrop = Gtk.DropDown.new_from_strings(monitors.map(m => m.label));
     monitorDrop.set_selected(defaultIndex);
     monitorDrop.set_tooltip_text('Seleccionar pantalla a grabar');
-    monitorDrop.visible = opts.target.kind === 'screen' && monitors.length > 1;
     monitorDrop.connect('notify::selected', () => {
       selectedMonitorIdx = monitorDrop.get_selected();
+    });
+
+    const pickRegionBtn = new Gtk.Button({
+      label: 'Elegir área…',
+      tooltip_text: 'Seleccionar región de la pantalla',
+      visible: false,
+    });
+
+    let windowModel = Gtk.StringList.new(['Sin ventanas']);
+    const windowDrop = new Gtk.DropDown({
+      model: windowModel,
+      tooltip_text: 'Seleccionar ventana a grabar',
+      visible: false,
+    });
+    windowDrop.connect('notify::selected', () => {
+      selectedWindowIdx = windowDrop.get_selected();
+    });
+
+    const refreshWindowsList = () => {
+      windowChoices = getShellWindows();
+      const labels =
+        windowChoices.length > 0
+          ? windowChoices.map(w => (w.title.length > 36 ? `${w.title.slice(0, 35)}…` : w.title))
+          : ['Sin ventanas disponibles'];
+      windowModel = Gtk.StringList.new(labels);
+      windowDrop.set_model(windowModel);
+      selectedWindowIdx = 0;
+      windowDrop.set_selected(0);
+    };
+
+    const syncTargetWidgets = () => {
+      const showPicker = opts.target.kind === 'screen';
+      targetDrop.visible = showPicker;
+      monitorDrop.visible = showPicker && uiTargetMode === 'screen' && monitors.length > 1;
+      pickRegionBtn.visible = showPicker && uiTargetMode === 'region';
+      windowDrop.visible = showPicker && uiTargetMode === 'window';
+    };
+
+    targetDrop.connect('notify::selected', () => {
+      uiTargetMode = TARGET_MODES[targetDrop.get_selected()] ?? 'screen';
+      if (uiTargetMode === 'window')
+        refreshWindowsList();
+      syncTargetWidgets();
+    });
+
+    const pickRegionInteractive = async (): Promise<Rect | null> => {
+      if (!appHeld) {
+        app.hold();
+        appHeld = true;
+      }
+      win.set_visible(false);
+      const rect = await selectRegionViaShellAsync();
+      win.set_visible(true);
+      win.present();
+      if (!recorder && !starting) {
+        appHeld = false;
+        app.release();
+      }
+      if (rect) {
+        selectedRegion = rect;
+        pickRegionBtn.set_label(`${rect.width}×${rect.height}`);
+      }
+      return rect;
+    };
+
+    pickRegionBtn.connect('clicked', () => {
+      pickRegionInteractive().catch(() => {});
     });
 
     const fmtDrop = Gtk.DropDown.new_from_strings(FORMATS.map(f => f.toUpperCase()));
@@ -227,31 +355,29 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     const micToggle = new Gtk.ToggleButton({
       icon_name: 'audio-input-microphone-symbolic',
       tooltip_text:
-        mics.length === 0
+        micChoices.length === 0
           ? 'No se detectó ningún micrófono'
-          : mics.length === 1
-            ? `Grabar micrófono: ${mics[0].label}`
-            : 'Grabar micrófono',
-      active: micAudio && mics.length > 0,
-      sensitive: mics.length > 0,
+          : 'Grabar micrófono',
+      active: micAudio && micChoices.length > 0,
+      sensitive: micChoices.length > 0,
     });
 
     const micDrop = Gtk.DropDown.new_from_strings(
-      mics.length > 0 ? mics.map(m => m.label) : ['Sin micrófono'],
+      micChoices.length > 0 ? micChoices.map(m => m.label) : ['Sin micrófono'],
     );
-    const initialMicIdx = Math.max(0, mics.findIndex(m => m.name === selectedMicDevice));
+    const initialMicIdx = Math.max(0, micChoices.findIndex(m => m.name === selectedMicDevice));
     micDrop.set_selected(initialMicIdx);
     micDrop.set_tooltip_text('Seleccionar micrófono');
-    micDrop.visible = mics.length > 1 && micToggle.active;
+    micDrop.visible = micChoices.length > 1 && micToggle.active;
     micDrop.connect('notify::selected', () => {
-      const m = mics[micDrop.get_selected()];
+      const m = micChoices[micDrop.get_selected()];
       if (m)
         selectedMicDevice = m.name;
     });
 
     micToggle.connect('toggled', () => {
       micAudio = micToggle.active;
-      micDrop.visible = mics.length > 1 && micAudio;
+      micDrop.visible = micChoices.length > 1 && micAudio;
     });
 
     const clicksToggleContent = new Gtk.Box({
@@ -295,7 +421,10 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     });
 
     box.append(statusLabel);
+    box.append(targetDrop);
     box.append(monitorDrop);
+    box.append(pickRegionBtn);
+    box.append(windowDrop);
     box.append(fmtDrop);
     box.append(desktopToggle);
     box.append(micToggle);
@@ -305,6 +434,8 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     box.append(pauseBtn);
     box.append(stopBtn);
     box.append(cancelBtn);
+
+    syncTargetWidgets();
 
     const stopTimers = () => {
       if (tickId) {
@@ -322,6 +453,10 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
         Gio.DBus.session.signal_unsubscribe(controlSubId);
         controlSubId = 0;
       }
+      if (extensionWatchId) {
+        Gio.bus_unwatch_name(extensionWatchId);
+        extensionWatchId = 0;
+      }
     };
 
     const releaseAppHold = () => {
@@ -337,6 +472,18 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
         panelAttached = false;
         pushRecordingState(false, false, 0, '', false);
       }
+    };
+
+    const restoreSetupUi = () => {
+      pauseBtn.visible = false;
+      stopBtn.visible = false;
+      syncTargetWidgets();
+      fmtDrop.visible = true;
+      desktopToggle.visible = true;
+      micToggle.visible = true;
+      micDrop.visible = micChoices.length > 1 && micAudio;
+      clicksToggle.visible = true;
+      startBtn.visible = true;
     };
 
     const togglePause = () => {
@@ -419,31 +566,40 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
           recorder = null;
           clearPanelState();
           statusLabel.set_label(`Error: ${err instanceof Error ? err.message : String(err)}`);
-          pauseBtn.visible = false;
-          stopBtn.visible = false;
-          monitorDrop.visible = opts.target.kind === 'screen' && monitors.length > 1;
-          fmtDrop.visible = true;
-          desktopToggle.visible = true;
-          micToggle.visible = true;
-          micDrop.visible = mics.length > 1 && micAudio;
-          clicksToggle.visible = true;
-          startBtn.visible = true;
+          restoreSetupUi();
           win.set_visible(true);
           win.present();
           releaseAppHold();
         });
     };
 
-    const beginRecording = () => {
+    const beginRecording = async () => {
       if (starting || recorder)
         return;
-      starting = true;
 
+      let resolvedTarget: RecordOptions['target'];
+      if (opts.target.kind === 'screen') {
+        if (uiTargetMode === 'region') {
+          const rect = selectedRegion ?? (await pickRegionInteractive());
+          if (!rect)
+            return;
+          resolvedTarget = { kind: 'area', rect };
+        } else if (uiTargetMode === 'window') {
+          const w = windowChoices[selectedWindowIdx];
+          if (!w) {
+            statusLabel.set_label('No hay ventanas disponibles');
+            return;
+          }
+          resolvedTarget = { kind: 'window', windowId: w.id };
+        } else {
+          resolvedTarget = { kind: 'area', rect: (monitors[selectedMonitorIdx] ?? monitors[0]).rect };
+        }
+      } else {
+        resolvedTarget = opts.target;
+      }
+
+      starting = true;
       const outPath = opts.outputPath || defaultRecordPath(format);
-      const resolvedTarget: RecordOptions['target'] =
-        opts.target.kind === 'screen'
-          ? { kind: 'area', rect: (monitors[selectedMonitorIdx] ?? monitors[0]).rect }
-          : opts.target;
 
       const recOpts: RecordOptions = {
         target: resolvedTarget,
@@ -451,15 +607,26 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
         fps,
         includeCursor,
         desktopAudio,
-        micAudio: micAudio && mics.length > 0,
+        micAudio: micAudio && micChoices.length > 0,
         micDevice: selectedMicDevice,
-        hdrTonemap: opts.hdrTonemap,
         outputPath: outPath,
         durationSec: opts.durationSec,
         onExternalStop: () => finishRecording(false),
+        onStatus: msg => {
+          statusLabel.set_label(msg);
+          // Show lightweight progress indicator during async GIF/WebP/MP4 finalization
+          pauseBtn.visible = false;
+          stopBtn.visible = false;
+          cancelBtn.visible = false;
+          win.set_visible(true);
+          win.present();
+        },
       };
 
+      targetDrop.visible = false;
       monitorDrop.visible = false;
+      pickRegionBtn.visible = false;
+      windowDrop.visible = false;
       fmtDrop.visible = false;
       desktopToggle.visible = false;
       micToggle.visible = false;
@@ -490,6 +657,21 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
           },
         );
 
+        // If the GNOME Shell extension is disabled mid-recording, re-show the floating control bar
+        extensionWatchId = Gio.bus_watch_name(
+          Gio.BusType.SESSION,
+          DBUS_NAME,
+          Gio.BusNameWatcherFlags.NONE,
+          null,
+          () => {
+            if (panelAttached && (recorder || starting)) {
+              panelAttached = false;
+              win.set_visible(true);
+              win.present();
+            }
+          },
+        );
+
         // Hide the floating control bar before capturing frame 0 so it never appears in the video
         if (!appHeld) {
           app.hold();
@@ -508,7 +690,9 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       }
     };
 
-    startBtn.connect('clicked', beginRecording);
+    startBtn.connect('clicked', () => {
+      beginRecording().catch(() => {});
+    });
     pauseBtn.connect('clicked', togglePause);
     stopBtn.connect('clicked', () => finishRecording(false));
     cancelBtn.connect('clicked', () => finishRecording(true));
@@ -526,7 +710,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     });
 
     if (opts.autostart) {
-      beginRecording();
+      beginRecording().catch(() => {});
     } else {
       win.present();
     }

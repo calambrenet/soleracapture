@@ -18,10 +18,10 @@ export interface RecordOptions {
   desktopAudio: boolean;
   micAudio: boolean;
   micDevice?: string;
-  hdrTonemap?: boolean;
   outputPath: string;
   durationSec: number;
   onExternalStop?: () => void;
+  onStatus?: (message: string) => void;
 }
 
 export function listMicrophones(): MicDevice[] {
@@ -54,10 +54,15 @@ export function isAnimatedFormat(fmt: RecordFormat): boolean {
   return ANIMATED_FORMATS.has(fmt);
 }
 
+export function hasFfmpeg(): boolean {
+  return Boolean(GLib.find_program_in_path('ffmpeg'));
+}
+
 export function buildGstPipeline(
   nodeId: number,
-  opts: Pick<RecordOptions, 'format' | 'fps' | 'desktopAudio' | 'micAudio' | 'hdrTonemap'>,
+  opts: Pick<RecordOptions, 'format' | 'fps' | 'desktopAudio' | 'micAudio'>,
   hasElement: (name: string) => boolean = name => Boolean(Gst.ElementFactory.find(name)),
+  ffmpegAvailable: boolean = hasFfmpeg(),
 ): string {
   const isAnim = isAnimatedFormat(opts.format);
   const fps = Math.max(5, Math.min(60, Math.round(opts.fps || 30)));
@@ -65,6 +70,7 @@ export function buildGstPipeline(
   const useWebm = opts.format === 'webm';
 
   let vEnc = '';
+  let pixelFmt = 'I420';
   let mux = '';
   let aEnc = '';
 
@@ -72,27 +78,40 @@ export function buildGstPipeline(
     vEnc = hasElement('vp9enc')
       ? 'vp9enc deadline=1 cpu-used=6 target-bitrate=4000000'
       : 'vp8enc deadline=1 target-bitrate=4000000';
+    pixelFmt = 'I420';
     mux = 'webmmux name=mux';
     aEnc = 'opusenc ! opusparse';
   } else {
-    if (hasElement('vah264enc'))
+    if (hasElement('vah264enc')) {
       vEnc = 'vah264enc bitrate=6000 ! h264parse';
-    else if (hasElement('nvh264enc'))
+      pixelFmt = 'NV12';
+    } else if (hasElement('nvh264enc')) {
       vEnc = 'nvh264enc bitrate=6000 ! h264parse';
-    else if (hasElement('x264enc'))
+      pixelFmt = 'NV12';
+    } else if (hasElement('x264enc')) {
       vEnc = 'x264enc tune=zerolatency speed-preset=veryfast bitrate=6000 ! video/x-h264,profile=high ! h264parse';
-    else
+      pixelFmt = 'I420';
+    } else {
       vEnc = 'openh264enc bitrate=6000000 ! h264parse';
-    mux = opts.format === 'mkv' || isAnim ? 'matroskamux name=mux' : 'mp4mux name=mux faststart=true';
+      pixelFmt = 'I420';
+    }
+    // Record MP4 via crash-safe MKV on disk + fast ffmpeg remux when ffmpeg is available;
+    // otherwise use fragmented MP4 so recording never relies on /tmp RAM faststart buffers.
+    const useMkvStaging = opts.format === 'mkv' || isAnim || (opts.format === 'mp4' && ffmpegAvailable);
+    mux = useMkvStaging
+      ? 'matroskamux name=mux'
+      : 'mp4mux name=mux fragment-duration=1000';
     aEnc = hasElement('avenc_aac') ? 'avenc_aac ! aacparse' : 'opusenc ! opusparse';
   }
 
-  const colorCaps = opts.hdrTonemap ? ',colorimetry=bt709' : '';
-  // User-supplied file paths and mic device names are set via GObject properties, never interpolated into parse_launch
+  // User-supplied file paths and mic device names are set via GObject properties, never interpolated into parse_launch.
+  // Stepped even width/height caps prevent x264enc/NV12 crashes on odd RecordWindow/fractional-scale dimensions.
+  // Bounded leaky video queue prevents unbounded RAM growth if the encoder falls behind.
   const parts: string[] = [
     `pipewiresrc path=${safeNodeId} name=videosrc do-timestamp=true keepalive-time=1000 resend-last=true`,
-    '! videorate name=vrate ! videoconvert',
-    `! video/x-raw,format=I420${colorCaps},framerate=${fps}/1 ! queue max-size-buffers=0 max-size-time=0 max-size-bytes=0`,
+    '! videorate name=vrate ! videoscale ! videoconvert',
+    `! video/x-raw,format=${pixelFmt},width=[16,16384,2],height=[16,16384,2],framerate=${fps}/1`,
+    '! queue max-size-buffers=30 max-size-time=0 max-size-bytes=0 leaky=downstream',
     `! ${vEnc} ! mux.`,
     `${mux} ! filesink name=sink`,
   ];
@@ -101,9 +120,9 @@ export function buildGstPipeline(
   if (!isAnim && (opts.desktopAudio || opts.micAudio)) {
     const audioSources: string[] = [];
     if (opts.desktopAudio)
-      audioSources.push('pulsesrc name=desktopsrc device="@DEFAULT_MONITOR@" ! audioconvert ! audioresample ! queue max-size-buffers=0 max-size-time=0 max-size-bytes=0');
+      audioSources.push('pulsesrc name=desktopsrc device="@DEFAULT_MONITOR@" ! audioconvert ! audioresample ! queue max-size-buffers=200 max-size-time=0 max-size-bytes=0');
     if (opts.micAudio)
-      audioSources.push('pulsesrc name=micsrc ! audioconvert ! audioresample ! queue max-size-buffers=0 max-size-time=0 max-size-bytes=0');
+      audioSources.push('pulsesrc name=micsrc ! audioconvert ! audioresample ! queue max-size-buffers=200 max-size-time=0 max-size-bytes=0');
 
     if (audioSources.length === 1) {
       parts.push(`${audioSources[0]} ! ${aEnc} ! mux.`);
@@ -117,7 +136,50 @@ export function buildGstPipeline(
   return parts.join(' ');
 }
 
-function transcodeAnimation(inputMkv: string, outputPath: string, format: RecordFormat, fps: number): void {
+function runSubprocessAsync(args: string[]): Promise<{ ok: boolean; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    try {
+      const proc = Gio.Subprocess.new(args, Gio.SubprocessFlags.STDERR_PIPE);
+      proc.communicate_utf8_async(null, null, (_p: any, res: any) => {
+        try {
+          const [, , stderr] = proc.communicate_utf8_finish(res);
+          resolve({ ok: proc.get_successful(), stderr: stderr || '' });
+        } catch (err) {
+          reject(err);
+        }
+      });
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+async function remuxMkvToMp4Async(inputMkv: string, outputPath: string): Promise<void> {
+  const ffmpeg = GLib.find_program_in_path('ffmpeg');
+  if (!ffmpeg)
+    throw new Error('Se requiere ffmpeg para finalizar el archivo MP4');
+
+  const { ok, stderr } = await runSubprocessAsync([
+    ffmpeg,
+    '-y',
+    '-i',
+    inputMkv,
+    '-c',
+    'copy',
+    '-movflags',
+    '+faststart',
+    outputPath,
+  ]);
+  if (!ok)
+    throw new Error(`ffmpeg falló al remuxear MP4 (original conservado en ${inputMkv}): ${stderr.slice(-200)}`);
+}
+
+async function transcodeAnimationAsync(
+  inputMkv: string,
+  outputPath: string,
+  format: RecordFormat,
+  fps: number,
+): Promise<void> {
   const ffmpeg = GLib.find_program_in_path('ffmpeg');
   if (!ffmpeg)
     throw new Error('Se requiere ffmpeg para exportar GIF / WebP / APNG');
@@ -170,10 +232,23 @@ function transcodeAnimation(inputMkv: string, outputPath: string, format: Record
     ];
   }
 
-  const proc = Gio.Subprocess.new(args, Gio.SubprocessFlags.STDERR_PIPE);
-  const [, , stderr] = proc.communicate_utf8(null, null);
-  if (!proc.get_successful())
-    throw new Error(`ffmpeg falló al exportar ${format}: ${(stderr || '').slice(-200)}`);
+  const { ok, stderr } = await runSubprocessAsync(args);
+  if (!ok)
+    throw new Error(`ffmpeg falló al exportar ${format} (original conservado en ${inputMkv}): ${stderr.slice(-200)}`);
+}
+
+function getFileSize(path: string | null): number {
+  if (!path)
+    return 0;
+  try {
+    const file = Gio.File.new_for_path(path);
+    if (!file.query_exists(null))
+      return 0;
+    const info = file.query_info('standard::size', Gio.FileQueryInfoFlags.NONE, null);
+    return info.get_size();
+  } catch {
+    return 0;
+  }
 }
 
 export class ScreenRecorder {
@@ -182,11 +257,15 @@ export class ScreenRecorder {
   private closedSubId = 0;
   private busWatchId = 0;
   private pipeline: any = null;
-  private tempMkvPath: string | null = null;
+  private stagingMkvPath: string | null = null;
+  private stagingKind: 'anim' | 'mp4-remux' | null = null;
   private paused = false;
   private stopped = false;
   private busGotEos = false;
-  private externallyClosed = false;
+  private busError = '';
+  private busErrorSource = '';
+  private sessionClosedByMutter = false;
+  private externalStopScheduled = false;
 
   constructor(private opts: RecordOptions) {
     Gst.init(null);
@@ -228,7 +307,6 @@ export class ScreenRecorder {
           );
         } else {
           const r = this.opts.target.rect;
-          // H.264/I420 encoders require even width and height
           const evenW = Math.max(16, Math.round(r.width) & ~1);
           const evenH = Math.max(16, Math.round(r.height) & ~1);
           streamRes = bus.call_sync(
@@ -288,7 +366,8 @@ export class ScreenRecorder {
           Gio.DBusSignalFlags.NONE,
           () => {
             this.sessionPath = null;
-            this.handleExternalStop();
+            this.sessionClosedByMutter = true;
+            this.scheduleExternalStop();
           },
         );
 
@@ -318,103 +397,131 @@ export class ScreenRecorder {
     return this.paused;
   }
 
-  stop(discard = false): Promise<string> {
+  async stop(discard = false): Promise<string> {
     if (this.stopped)
-      return Promise.resolve('');
+      return '';
     this.stopped = true;
     this.removeBusWatch();
 
-    return new Promise((resolve, reject) => {
-      let gstError = '';
-      if (this.pipeline) {
-        if (!discard && !this.busGotEos) {
-          if (this.paused) {
-            this.paused = false;
-            this.pipeline.set_state(Gst.State.PLAYING);
-          }
+    const ignoreBusError =
+      this.sessionClosedByMutter && this.busErrorSource !== 'mux' && this.busErrorSource !== 'sink';
+    let gstError = ignoreBusError ? '' : this.busError;
+    let eosReached = this.busGotEos;
 
-          if (this.externallyClosed) {
-            // When Mutter kills the ScreenCast session externally, pipewiresrc errors out with
-            // EPIPE and stops forwarding EOS downstream, leaving mp4mux faststart at 0 bytes.
-            // Detach the dead video source and inject EOS directly into videorate + live audio sources.
-            const vsrc = this.pipeline.get_by_name('videosrc');
-            if (vsrc) {
-              vsrc.set_locked_state(true);
-              vsrc.set_state(Gst.State.NULL);
-            }
-            const vrateSink = this.pipeline.get_by_name('vrate')?.get_static_pad('sink');
-            if (vrateSink)
-              vrateSink.send_event(Gst.Event.new_eos());
-            else
-              this.pipeline.send_event(Gst.Event.new_eos());
-            this.pipeline.get_by_name('desktopsrc')?.send_event(Gst.Event.new_eos());
-            this.pipeline.get_by_name('micsrc')?.send_event(Gst.Event.new_eos());
-          } else {
+    if (this.pipeline) {
+      if (!discard && !eosReached && !gstError) {
+        if (this.paused) {
+          this.paused = false;
+          this.pipeline.set_state(Gst.State.PLAYING);
+        }
+
+        if (this.sessionClosedByMutter) {
+          // When Mutter kills the ScreenCast session externally, pipewiresrc errors out with
+          // EPIPE and stops forwarding EOS downstream. Detach videosrc and inject EOS directly
+          // into videorate + active audio sources so the muxer flushes cleanly.
+          const vsrc = this.pipeline.get_by_name('videosrc');
+          if (vsrc) {
+            vsrc.set_locked_state(true);
+            vsrc.set_state(Gst.State.NULL);
+          }
+          const vrateSink = this.pipeline.get_by_name('vrate')?.get_static_pad('sink');
+          if (vrateSink)
+            vrateSink.send_event(Gst.Event.new_eos());
+          else
             this.pipeline.send_event(Gst.Event.new_eos());
-          }
+          this.pipeline.get_by_name('desktopsrc')?.send_event(Gst.Event.new_eos());
+          this.pipeline.get_by_name('micsrc')?.send_event(Gst.Event.new_eos());
+        } else {
+          this.pipeline.send_event(Gst.Event.new_eos());
+        }
 
-          const bus = this.pipeline.get_bus();
-          // Wait for muxer to finish EOS and flush MP4 faststart / MKV headers cleanly
-          const deadlineUs = GLib.get_monotonic_time() + 6_000_000;
-          while (bus && GLib.get_monotonic_time() < deadlineUs) {
-            const remNs = Math.max(1, (deadlineUs - GLib.get_monotonic_time()) * 1000);
-            const msg = bus.timed_pop_filtered(remNs, Gst.MessageType.EOS | Gst.MessageType.ERROR);
-            if (!msg)
-              break;
-            if (msg.type === Gst.MessageType.EOS)
-              break;
-            if (msg.type === Gst.MessageType.ERROR) {
-              const srcName = msg.src?.get_name?.() || '';
-              // Ignore expected PipeWire disconnect errors while flushing EOS on external stop
-              if (this.externallyClosed && srcName !== 'mux' && srcName !== 'sink')
-                continue;
-              const [err] = msg.parse_error();
-              gstError = err?.message || 'Error en pipeline GStreamer';
-              break;
-            }
+        const bus = this.pipeline.get_bus();
+        const deadlineUs = GLib.get_monotonic_time() + 10_000_000;
+        while (bus && GLib.get_monotonic_time() < deadlineUs) {
+          const remNs = Math.max(1, (deadlineUs - GLib.get_monotonic_time()) * 1000);
+          const msg = bus.timed_pop_filtered(remNs, Gst.MessageType.EOS | Gst.MessageType.ERROR);
+          if (!msg)
+            break;
+          if (msg.type === Gst.MessageType.EOS) {
+            eosReached = true;
+            break;
+          }
+          if (msg.type === Gst.MessageType.ERROR) {
+            const srcName = msg.src?.get_name?.() || '';
+            if (this.sessionClosedByMutter && srcName !== 'mux' && srcName !== 'sink')
+              continue;
+            const [err] = msg.parse_error();
+            gstError = err?.message || 'Error en pipeline GStreamer';
+            break;
           }
         }
-        this.pipeline.set_state(Gst.State.NULL);
-        this.pipeline = null;
       }
+      this.pipeline.set_state(Gst.State.NULL);
+      this.pipeline = null;
+    }
 
-      this.closeSession();
+    this.closeSession();
 
-      if (discard) {
-        this.deleteQuietly(this.tempMkvPath || this.opts.outputPath);
-        resolve('');
-        return;
+    const writtenPath = this.stagingMkvPath || this.opts.outputPath;
+    if (discard) {
+      this.deleteQuietly(writtenPath);
+      this.stagingMkvPath = null;
+      return '';
+    }
+
+    const writtenSize = getFileSize(writtenPath);
+    if (gstError) {
+      // Never delete a non-empty recording on error; only remove empty 0-byte stubs
+      if (writtenSize === 0)
+        this.deleteQuietly(writtenPath);
+      throw new Error(
+        writtenSize > 0
+          ? `${gstError} (archivo parcial conservado en ${writtenPath})`
+          : gstError,
+      );
+    }
+
+    if (writtenSize === 0) {
+      this.deleteQuietly(writtenPath);
+      throw new Error(
+        eosReached
+          ? 'La grabación generó un archivo vacío'
+          : 'Tiempo de espera agotado al finalizar la grabación (sin datos escritos)',
+      );
+    }
+
+    if (this.stagingMkvPath && this.stagingKind === 'mp4-remux') {
+      this.opts.onStatus?.('Finalizando MP4…');
+      await remuxMkvToMp4Async(this.stagingMkvPath, this.opts.outputPath);
+      if (getFileSize(this.opts.outputPath) > 0) {
+        this.deleteQuietly(this.stagingMkvPath);
+        this.stagingMkvPath = null;
+      } else {
+        throw new Error(`El MP4 resultante quedó vacío (MKV conservado en ${this.stagingMkvPath})`);
       }
-
-      if (gstError) {
-        this.deleteQuietly(this.tempMkvPath || this.opts.outputPath);
-        reject(new Error(gstError));
-        return;
+    } else if (this.stagingMkvPath && this.stagingKind === 'anim') {
+      this.opts.onStatus?.(`Convirtiendo a ${this.opts.format.toUpperCase()}…`);
+      await transcodeAnimationAsync(
+        this.stagingMkvPath,
+        this.opts.outputPath,
+        this.opts.format,
+        this.opts.fps,
+      );
+      if (getFileSize(this.opts.outputPath) > 0) {
+        this.deleteQuietly(this.stagingMkvPath);
+        this.stagingMkvPath = null;
+      } else {
+        throw new Error(`La exportación quedó vacía (original conservado en ${this.stagingMkvPath})`);
       }
+    }
 
-      try {
-        if (this.tempMkvPath) {
-          transcodeAnimation(
-            this.tempMkvPath,
-            this.opts.outputPath,
-            this.opts.format,
-            this.opts.fps,
-          );
-          this.deleteQuietly(this.tempMkvPath);
-          this.tempMkvPath = null;
-        }
-        resolve(this.opts.outputPath);
-      } catch (err) {
-        this.deleteQuietly(this.tempMkvPath);
-        reject(err);
-      }
-    });
+    return this.opts.outputPath;
   }
 
-  private handleExternalStop(): void {
-    if (this.stopped || this.externallyClosed)
+  private scheduleExternalStop(): void {
+    if (this.stopped || this.externalStopScheduled)
       return;
-    this.externallyClosed = true;
+    this.externalStopScheduled = true;
     GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
       if (!this.stopped)
         this.opts.onExternalStop?.();
@@ -431,11 +538,21 @@ export class ScreenRecorder {
 
   private launchPipeline(nodeId: number): void {
     const isAnim = isAnimatedFormat(this.opts.format);
-    const gstTarget = isAnim
-      ? (this.tempMkvPath = createShmTempPath('soleracapture-rec').replace(/\.png$/, '.mkv'))
-      : this.opts.outputPath;
+    const ffmpegAvailable = hasFfmpeg();
+    let gstTarget = this.opts.outputPath;
+    if (isAnim) {
+      this.stagingKind = 'anim';
+      gstTarget = this.stagingMkvPath = createShmTempPath('soleracapture-rec').replace(/\.png$/, '.mkv');
+    } else if (this.opts.format === 'mp4' && ffmpegAvailable) {
+      // Stage crash-safe MKV right next to the destination MP4 on disk (never in /tmp RAM)
+      this.stagingKind = 'mp4-remux';
+      gstTarget = this.stagingMkvPath = `${this.opts.outputPath}.part.mkv`;
+    } else {
+      this.stagingKind = null;
+      this.stagingMkvPath = null;
+    }
 
-    const desc = buildGstPipeline(nodeId, this.opts);
+    const desc = buildGstPipeline(nodeId, this.opts, undefined, ffmpegAvailable);
     this.pipeline = Gst.parse_launch(desc);
     this.pipeline.get_by_name('sink')?.set_property('location', gstTarget);
     const micSrc = this.pipeline.get_by_name('micsrc');
@@ -448,12 +565,16 @@ export class ScreenRecorder {
         if (msg.type === Gst.MessageType.EOS) {
           this.busGotEos = true;
           this.busWatchId = 0;
-          this.handleExternalStop();
+          this.scheduleExternalStop();
           return GLib.SOURCE_REMOVE;
         }
         if (msg.type === Gst.MessageType.ERROR) {
+          const srcName = msg.src?.get_name?.() || '';
+          const [err] = msg.parse_error();
+          this.busError = err?.message || 'Error en pipeline GStreamer';
+          this.busErrorSource = srcName;
           this.busWatchId = 0;
-          this.handleExternalStop();
+          this.scheduleExternalStop();
           return GLib.SOURCE_REMOVE;
         }
         return GLib.SOURCE_CONTINUE;

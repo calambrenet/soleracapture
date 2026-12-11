@@ -95,12 +95,6 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
     addSwitch(recGroup, 'record-mic-audio', 'Grabar micrófono por defecto');
     addSwitch(
       recGroup,
-      'record-hdr-tonemap',
-      'Conversión HDR → SDR (BT.709) en grabaciones',
-      'Actívalo en monitores HDR para máxima compatibilidad al compartir vídeos.',
-    );
-    addSwitch(
-      recGroup,
       'record-show-clicks',
       'Mostrar animación de clics de ratón por defecto',
       'Resalta cada clic con circunferencias concéntricas durante la grabación (también ajustable al iniciar).',

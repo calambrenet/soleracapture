@@ -206,17 +206,32 @@ const mp4Pipe = buildGstPipeline(
   77,
   { format: 'mp4', fps: 60, desktopAudio: true, micAudio: true },
   el => el === 'x264enc' || el === 'avenc_aac',
+  true,
 );
 assertEq(mp4Pipe.includes('pipewiresrc path=77'), true, 'mp4 pipeline uses PipeWire node');
 assertEq(mp4Pipe.includes('name=videosrc') && mp4Pipe.includes('videorate name=vrate'), true, 'mp4 pipeline names videosrc and vrate for external-stop EOS flush');
+assertEq(mp4Pipe.includes('width=[16,16384,2],height=[16,16384,2]'), true, 'mp4 pipeline enforces even dimensions in caps');
+assertEq(mp4Pipe.includes('leaky=downstream'), true, 'mp4 pipeline uses bounded leaky video queue');
+assertEq(mp4Pipe.includes('format=I420'), true, 'x264enc uses I420 pixel format');
+assertEq(mp4Pipe.includes('matroskamux name=mux'), true, 'mp4 pipeline stages crash-safe MKV when ffmpeg is available');
 assertEq(mp4Pipe.includes('audiomixer name=amix'), true, 'mp4 pipeline mixes desktop + mic audio');
 assertEq(mp4Pipe.includes('pulsesrc name=micsrc'), true, 'mp4 pipeline uses named mic element');
 assertEq(mp4Pipe.includes('filesink name=sink'), true, 'mp4 pipeline uses named filesink');
+
+const vaPipe = buildGstPipeline(
+  78,
+  { format: 'mp4', fps: 30, desktopAudio: false, micAudio: false },
+  el => el === 'vah264enc',
+  false,
+);
+assertEq(vaPipe.includes('format=NV12'), true, 'vah264enc uses NV12 pixel format');
+assertEq(vaPipe.includes('mp4mux name=mux fragment-duration=1000'), true, 'mp4 without ffmpeg uses fragmented MP4 instead of /tmp faststart');
 
 const gifPipe = buildGstPipeline(
   88,
   { format: 'gif', fps: 15, desktopAudio: true, micAudio: true },
   el => el === 'x264enc',
+  true,
 );
 assertEq(gifPipe.includes('pulsesrc'), false, 'animated gif pipeline omits audio tracks');
 assertEq(gifPipe.includes('matroskamux'), true, 'animated gif pipeline records temp MKV');
@@ -239,13 +254,6 @@ assertEq(replaceExtension('/tmp/shot.png', 'hdr-heic'), '/tmp/shot.heic', 'repla
 assertEq(replaceExtension('/tmp/shot.png', 'hdr-avif'), '/tmp/shot.avif', 'replaceExtension -> avif');
 assertEq(t('capture.region', 'en'), 'Capture region (Print)', 'i18n EN');
 assertEq(t('capture.region', 'es'), 'Capturar región (Print)', 'i18n ES');
-
-const hdrPipe = buildGstPipeline(
-  99,
-  { format: 'mp4', fps: 30, desktopAudio: false, micAudio: false, hdrTonemap: true },
-  el => el === 'x264enc',
-);
-assertEq(hdrPipe.includes('colorimetry=bt709'), true, 'hdrTonemap adds bt709 colorimetry caps');
 
 if (hasHeifEncoder()) {
   const hdrSrc = GLib.build_filenamev([GLib.get_tmp_dir(), `sc-hdr-src-${Date.now()}.png`]);

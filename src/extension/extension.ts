@@ -197,8 +197,6 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       args.push('--audio');
     if (this.settings.get_boolean('record-mic-audio'))
       args.push('--mic');
-    if (this.settings.get_boolean('record-hdr-tonemap'))
-      args.push('--hdr-tonemap');
     // Always include mouse cursor in screen recordings (macOS behavior)
     args.push('--cursor');
     args.push(this.settings.get_boolean('record-show-clicks') ? '--show-clicks' : '--no-show-clicks');
