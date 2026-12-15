@@ -12,9 +12,9 @@ import {
 } from '../shared/core';
 import { _ } from '../shared/i18n';
 
-function isOwnCli(sender: string): boolean {
-  try {
-    const res = Gio.DBus.session.call_sync(
+function getSenderPid(sender: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    Gio.DBus.session.call(
       'org.freedesktop.DBus',
       '/org/freedesktop/DBus',
       'org.freedesktop.DBus',
@@ -24,13 +24,28 @@ function isOwnCli(sender: string): boolean {
       Gio.DBusCallFlags.NONE,
       1000,
       null,
+      (bus: any, res: any) => {
+        try {
+          resolve(bus.call_finish(res).deepUnpack()[0]);
+        } catch (err) {
+          reject(err);
+        }
+      },
     );
-    const pid = res.deepUnpack()[0] as number;
-    const [, bytes] = GLib.file_get_contents(`/proc/${pid}/cmdline`);
-    return isSoleraCliArgv(new TextDecoder().decode(bytes).split('\0').filter(Boolean));
-  } catch {
-    return false;
-  }
+  });
+}
+
+function readArgv(pid: number): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    Gio.File.new_for_path(`/proc/${pid}/cmdline`).load_contents_async(null, (file: any, res: any) => {
+      try {
+        const [, bytes] = file.load_contents_finish(res);
+        resolve(new TextDecoder().decode(bytes).split('\0').filter(Boolean));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  });
 }
 
 export type RecordingControlAction = 'toggle-pause' | 'stop' | 'cancel';
@@ -189,15 +204,24 @@ export class CaptureDBusService {
 
   /**
    * Informative only: any process in the session can call this service or run our CLI.
-   * The caller is checked up front because it may be gone once the capture finishes.
+   * Runs alongside the capture, while the caller is still waiting for its reply.
    */
-  private externalCaptureNotice(invocation: any, message: string): string | null {
-    return isOwnCli(invocation.get_sender() || '') ? null : message;
+  private async externalCaptureNotice(invocation: any, message: string): Promise<string | null> {
+    try {
+      const argv = await readArgv(await getSenderPid(invocation.get_sender()));
+      return isSoleraCliArgv(argv) ? null : message;
+    } catch {
+      return message;
+    }
   }
 
-  private replyAsync(invocation: any, task: () => Promise<string>, notice: string | null = null): void {
-    task()
-      .then(result => {
+  private replyAsync(
+    invocation: any,
+    task: () => Promise<string>,
+    pendingNotice: Promise<string | null> | null = null,
+  ): void {
+    Promise.all([task(), pendingNotice])
+      .then(([result, notice]) => {
         // Notify after the pixels are grabbed so the banner never shows up in the capture
         if (notice && result)
           Main.notify('SoleraCapture', notice);
