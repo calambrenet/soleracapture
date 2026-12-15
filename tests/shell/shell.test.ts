@@ -272,7 +272,6 @@ async function testShortcutSwitchInPreferences(): Promise<void> {
   setSwitch(false);
   assert(gnomeShortcut() === 'Print', "the switch gives GNOME's shortcuts back");
 
-  // With the keyfile backend two processes overwrite each other, so check only our own keys from here
   inShell(`capture().settings.set_strv('shortcut-ocr', ['F9']); capture().openPreferences(); return true`);
   await waitFor('the preferences window', () =>
     inShell(`return global.get_window_actors().some(a => a.meta_window.get_wm_class() === 'org.gnome.Shell.Extensions')`),
@@ -283,6 +282,31 @@ async function testShortcutSwitchInPreferences(): Promise<void> {
   setSwitch(false);
   await waitFor('the suggested shortcuts to go', () => ownShortcuts() === '|F9');
   inShell('global.get_window_actors().forEach(a => a.meta_window.delete(global.get_current_time())); return true');
+}
+
+async function testDisableDropsPendingMenuAction(): Promise<void> {
+  inShell(`const ext = capture();
+    ext.indicator.boundItems.find(b => b.settingKey === 'shortcut-region').item.activate(null);
+    ext.disable();
+    ext.enable();
+    return true`);
+  await sleep(1000);
+  assert(inShell('return capture().activeOverlay === null'), 'a menu action does not outlive disable()');
+}
+
+async function testColorPickDuringHover(): Promise<void> {
+  inShell(`const ext = capture();
+    helper.picked = null;
+    ext.pickColorInteractive().then(hex => (helper.picked = hex));
+    return true`);
+  await waitFor('the color picker', () => inShell('return Boolean(capture().activeOverlay?.root)'));
+  const initial: string = inShell(`const overlay = capture().activeOverlay;
+    const initial = overlay.lastHex;
+    overlay.sampleColor(100, 100);
+    overlay.commitColorAt(300, 300);
+    return initial`);
+  const picked = await waitFor('the picked color', () => inShell('return helper.picked'));
+  assert(/^#[0-9a-f]{6}$/i.test(picked) && picked !== initial, `a click during a hover read is picked: ${picked}`);
 }
 
 async function testDisableAndEnable(): Promise<void> {
@@ -331,6 +355,8 @@ let failure: unknown = null;
       testRecordings,
       testFullScreenScrollNeverCapturesItsControls,
       testShortcutSwitchInPreferences,
+      testDisableDropsPendingMenuAction,
+      testColorPickDuringHover,
       testDisableAndEnable,
       testShellLogIsClean,
     ]) {

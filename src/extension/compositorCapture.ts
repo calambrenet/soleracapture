@@ -229,7 +229,7 @@ export function captureDirectScreen(includeCursor: boolean): Promise<any> {
   });
 }
 
-let pickColorInFlight = false;
+let pickInFlight: Promise<unknown> | null = null;
 
 export function pickColorAt(x: number, y: number): Promise<{ r: number; g: number; b: number; hex: string }> {
   const rx = Math.round(x);
@@ -238,14 +238,13 @@ export function pickColorAt(x: number, y: number): Promise<{ r: number; g: numbe
   const inMonitor = Main.layoutManager.monitors.some(
     (m: any) => rx >= m.x && rx < m.x + m.width && ry >= m.y && ry < m.y + m.height,
   );
-  if (!inMonitor || pickColorInFlight)
+  if (!inMonitor || pickInFlight)
     return Promise.reject(new Error('Coordinates outside of any monitor, or a read is already in progress'));
 
-  pickColorInFlight = true;
-  return new Promise((resolve, reject) => {
+  const pick = new Promise<{ r: number; g: number; b: number; hex: string }>((resolve, reject) => {
     const shooter = new Shell.Screenshot();
     shooter.pick_color(rx, ry, (_src: any, res: any) => {
-      pickColorInFlight = false;
+      pickInFlight = null;
       try {
         const raw = shooter.pick_color_finish(res);
         const color = Array.isArray(raw) ? raw[1] : raw;
@@ -258,21 +257,16 @@ export function pickColorAt(x: number, y: number): Promise<{ r: number; g: numbe
       }
     });
   });
+  pickInFlight = pick;
+  return pick;
 }
 
 export async function pickColorExactAt(
   x: number,
   y: number,
 ): Promise<{ r: number; g: number; b: number; hex: string }> {
-  // Wait briefly if a live hover sample is currently in flight so click reads the exact pixel
-  for (let attempt = 0; attempt < 6 && pickColorInFlight; attempt++) {
-    await new Promise<void>(r => {
-      GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
-        r();
-        return GLib.SOURCE_REMOVE;
-      });
-    });
-  }
+  // Let a live hover sample finish first, so the click reads the exact pixel
+  await pickInFlight?.catch(() => {});
   return pickColorAt(x, y);
 }
 

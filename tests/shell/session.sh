@@ -11,6 +11,13 @@ SYSTEM_BUS_PID=$!
 export DBUS_SYSTEM_BUS_ADDRESS="$SYSTEM_BUS"
 sleep 0.3
 
+dconf load /org/gnome/shell/ <<'KEYS'
+[/]
+enabled-extensions=['soleracapture@soleralinux.org', 'soleracapture-test@soleralinux.org']
+disable-user-extensions=false
+welcome-dialog-last-shown-version='99'
+KEYS
+
 pipewire > "$WORK/pipewire.log" 2>&1 &
 PIPEWIRE=$!
 sleep 0.5

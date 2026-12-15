@@ -41,6 +41,7 @@ export class PanelIndicator {
   private startRecordItem: any = null;
   private boundItems: ShortcutBoundItem[] = [];
   private settingsSignalIds: number[] = [];
+  private actionIdleId = 0;
 
   constructor(private settings: any, private callbacks: IndicatorCallbacks) {}
 
@@ -88,7 +89,9 @@ export class PanelIndicator {
       item.connect('activate', () => {
         btn.menu.close();
         // Wait one idle tick so the menu closes before freezing the stage
-        GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+        this.clearPendingAction();
+        this.actionIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+          this.actionIdleId = 0;
           fn();
           return GLib.SOURCE_REMOVE;
         });
@@ -199,7 +202,15 @@ export class PanelIndicator {
       this.startRecordItem.visible = !active;
   }
 
+  private clearPendingAction(): void {
+    if (this.actionIdleId) {
+      GLib.source_remove(this.actionIdleId);
+      this.actionIdleId = 0;
+    }
+  }
+
   disable(): void {
+    this.clearPendingAction();
     for (const id of this.settingsSignalIds) {
       try {
         this.settings?.disconnect?.(id);
