@@ -60,8 +60,7 @@ export function installUiCss(): void {
 }
 
 export function copyTextureToClipboard(texture: any): void {
-  const display = Gdk.Display.get_default();
-  display?.get_clipboard().set_texture(texture);
+  Gdk.Display.get_default().get_clipboard().set_texture(texture);
 }
 
 export function attachFileDragSource(widget: any, imagePath: string, texture: any): void {

@@ -124,21 +124,14 @@ function getMonitorChoices(): { choices: MonitorChoice[]; defaultIndex: number }
     };
   }
 
-  const display = Gdk.Display.get_default();
-  const list = display?.get_monitors?.();
-  if (!list) {
-    return {
-      choices: [{ label: _('Primary display'), rect: { x: 0, y: 0, width: 1920, height: 1080 }, isPrimary: true }],
-      defaultIndex: 0,
-    };
-  }
+  const list = Gdk.Display.get_default().get_monitors();
 
   const out: MonitorChoice[] = [];
   const count = list.get_n_items();
   for (let i = 0; i < count; i++) {
     const mon = list.get_item(i);
     const g = mon.get_geometry();
-    const name = mon.get_connector?.() || mon.get_model?.() || `${i + 1}`;
+    const name = mon.get_connector() || mon.get_model() || `${i + 1}`;
     out.push({
       label: `${fmt(_('Monitor {number}'), { number: i + 1 })} · ${name} (${g.width}×${g.height})`,
       rect: { x: g.x, y: g.y, width: g.width, height: g.height },

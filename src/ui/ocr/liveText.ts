@@ -133,7 +133,7 @@ export function createLiveTextOverlay(
     area.queue_draw();
     const text = formatSelectedWords(selectedWords);
     if (text) {
-      Gdk.Display.get_default()?.get_clipboard().set(text);
+      Gdk.Display.get_default().get_clipboard().set(text);
       onFeedback(fmt(_('Copied: {text}'), { text: text.length > 36 ? `${text.slice(0, 36)}…` : text }));
     }
   });
@@ -153,7 +153,7 @@ export function createLiveTextOverlay(
           onFeedback(fmt(_('Text ready ({count} words) · Drag to copy'), { count: res.words.length }));
         } else if (res.text) {
           // HTTP Vision backends without bounding boxes copy full text directly
-          Gdk.Display.get_default()?.get_clipboard().set(res.text);
+          Gdk.Display.get_default().get_clipboard().set(res.text);
           onFeedback(_('OCR text copied to the clipboard'));
         } else {
           onFeedback(_('No text was found in the image'));
@@ -187,7 +187,7 @@ export function createLiveTextOverlay(
           ? formatSelectedWords(selectedWords)
           : (ocrResult?.text || '');
       if (text) {
-        Gdk.Display.get_default()?.get_clipboard().set(text);
+        Gdk.Display.get_default().get_clipboard().set(text);
         onFeedback(_('Text copied to the clipboard'));
       }
       return text;

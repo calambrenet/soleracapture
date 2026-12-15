@@ -514,7 +514,7 @@ export class ScreenRecorder {
 
     const desc = buildGstPipeline(nodeId, this.opts, undefined, ffmpegAvailable);
     this.pipeline = Gst.parse_launch(desc);
-    this.pipeline.get_by_name('sink')?.set_property('location', gstTarget);
+    this.pipeline.get_by_name('sink').set_property('location', gstTarget);
     const micSrc = this.pipeline.get_by_name('micsrc');
     if (micSrc)
       micSrc.set_property('device', this.opts.micDevice || '@DEFAULT_SOURCE@');
@@ -540,10 +540,10 @@ export class ScreenRecorder {
       return;
 
     const [err] = msg.parse_error();
-    const source = msg.src?.get_name?.() || '';
+    const source = msg.src?.get_name() || '';
     // Keep the first error, since the ones that follow are fallout, unless a worse one shows up
     if (!this.busError || (!this.isFatalError() && !INPUT_ELEMENTS.has(source))) {
-      this.busError = err?.message || _('GStreamer pipeline error');
+      this.busError = err.message || _('GStreamer pipeline error');
       this.busErrorSource = source;
     }
     if (this.eosWaiter) {

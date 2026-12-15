@@ -68,17 +68,13 @@ export function loadOcrConfig(): OcrConfig {
     const backend = settings.get_string('ocr-backend') === 'http' ? 'http' : 'tesseract';
     // Looking up the key may prompt to unlock the keyring, so leave it alone for local OCR
     const apiKey = backend === 'http' ? loadOcrApiKey(settings) : '';
-    let useCache = true;
-    try {
-      useCache = settings.get_boolean('ocr-cache-enabled');
-    } catch {}
     return {
       backend,
       langs: settings.get_string('ocr-langs') || defaults.langs,
       apiUrl: settings.get_string('ocr-api-url') || '',
       apiKey,
       apiModel: settings.get_string('ocr-api-model') || defaults.apiModel,
-      useCache,
+      useCache: settings.get_boolean('ocr-cache-enabled'),
     };
   } catch {
     return defaults;
@@ -265,7 +261,7 @@ function pruneOcrCache(cacheDir: string): void {
       if (info.get_name().endsWith('.json')) {
         entries.push({
           name: info.get_name(),
-          mtime: info.get_modification_date_time?.()?.to_unix() ?? 0,
+          mtime: info.get_modification_date_time()?.to_unix() ?? 0,
         });
       }
     }

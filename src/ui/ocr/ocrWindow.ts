@@ -96,7 +96,7 @@ export function runOcrApp(opts: OcrWindowOptions): number {
         w => ix >= w.x && ix <= w.x + w.width && iy >= w.y && iy <= w.y + w.height,
       );
       if (hit) {
-        Gdk.Display.get_default()?.get_clipboard().set(hit.text);
+        Gdk.Display.get_default().get_clipboard().set(hit.text);
         notifyToast(fmt(_('Copied: {text}'), { text: hit.text }));
       }
     });
@@ -118,7 +118,7 @@ export function runOcrApp(opts: OcrWindowOptions): number {
     const copyAll = () => {
       const buf = textView.get_buffer();
       const text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), false);
-      Gdk.Display.get_default()?.get_clipboard().set(text);
+      Gdk.Display.get_default().get_clipboard().set(text);
       notifyToast(_('Text copied to the clipboard'));
     };
     copyBtn.connect('clicked', copyAll);
