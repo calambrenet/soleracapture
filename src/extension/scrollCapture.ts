@@ -130,7 +130,7 @@ export class ScrollCaptureSession {
   }
 
   private updateHudReveal(): void {
-    if (!this.hudZone || !this.hud || this.capturing)
+    if (!this.hudZone || this.capturing)
       return;
     const [px, py] = global.get_pointer();
     const z = this.hudZone;
@@ -160,7 +160,7 @@ export class ScrollCaptureSession {
   private captureTick(): void {
     if (this.capturing || this.stopped || this.frameCount >= MAX_FRAMES)
       return;
-    if (this.hudZone && this.hud?.visible)
+    if (this.hudZone && this.hud.visible)
       return;
     this.capturing = true;
 
@@ -190,7 +190,7 @@ export class ScrollCaptureSession {
             if (this.hudZone && this.frameCount === 1) {
               // Show where the controls are, but only once the top of the content is safe
               this.hudIntroUntilMs = GLib.get_monotonic_time() / 1000 + HUD_INTRO_MS;
-              this.statusLabel?.set_text(_('Scrolling capture · Move the pointer here to finish'));
+              this.statusLabel.set_text(_('Scrolling capture · Move the pointer here to finish'));
             }
             const writePromise = atomicWriteBytesAsync(targetPath, bytes).catch(err =>
               logError(err, 'SoleraCapture Scroll write'),
@@ -209,7 +209,7 @@ export class ScrollCaptureSession {
       this.frameCount >= MAX_FRAMES
         ? _('Scrolling capture · Frame limit reached ({count})')
         : _('Scrolling capture · {count} frames · Scroll the content');
-    this.statusLabel?.set_text(fmt(text, { count: this.frameCount }));
+    this.statusLabel.set_text(fmt(text, { count: this.frameCount }));
   }
 
   private cleanupUi(): void {
@@ -222,9 +222,9 @@ export class ScrollCaptureSession {
       GLib.source_remove(this.timerId);
       this.timerId = 0;
     }
-    this.border?.destroy();
+    this.border.destroy();
     this.border = null;
-    this.hud?.destroy();
+    this.hud.destroy();
     this.hud = null;
     this.statusLabel = null;
   }

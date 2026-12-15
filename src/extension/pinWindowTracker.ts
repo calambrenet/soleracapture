@@ -7,9 +7,9 @@ import {
 
 function isSoleraUiWindow(metaWin: any): boolean {
   return isSoleraAppId(
-    metaWin.get_gtk_application_id?.(),
-    metaWin.get_wm_class?.(),
-    metaWin.get_wm_class_instance?.(),
+    metaWin.get_gtk_application_id(),
+    metaWin.get_wm_class(),
+    metaWin.get_wm_class_instance(),
   );
 }
 
@@ -37,11 +37,8 @@ export class PinWindowTracker {
     if (!ids)
       return;
     this.watched.delete(metaWin);
-    for (const id of ids) {
-      try {
-        metaWin.disconnect(id);
-      } catch {}
-    }
+    for (const id of ids)
+      metaWin.disconnect(id);
   }
 
   private inspectWindow(metaWin: any): void {
@@ -60,7 +57,7 @@ export class PinWindowTracker {
   }
 
   private applyIfMatching(metaWin: any): boolean {
-    const title: string = metaWin.get_title?.() || '';
+    const title: string = metaWin.get_title() || '';
     const isPin = title.startsWith(PIN_WINDOW_PREFIX);
     const isThumb = title.startsWith(THUMB_WINDOW_PREFIX);
     if ((!isPin && !isThumb) || !isSoleraUiWindow(metaWin))

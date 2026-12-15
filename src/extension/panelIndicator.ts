@@ -66,12 +66,8 @@ export class PanelIndicator {
     btn.add_child(this.panelBox);
 
     const readShortcut = (settingKey: string): string => {
-      try {
-        const arr = this.settings?.get_strv?.(settingKey) as string[];
-        return arr && arr.length > 0 ? formatAccelLabel(arr[0]) : '';
-      } catch {
-        return '';
-      }
+      const [accel] = this.settings.get_strv(settingKey) as string[];
+      return accel ? formatAccelLabel(accel) : '';
     };
 
     const addImmediateAction = (label: string, fn: () => void) => {
@@ -136,16 +132,14 @@ export class PanelIndicator {
     // Keep menu shortcut hints synchronized live with user preferences
     const uniqueKeys = new Set(this.boundItems.map(b => b.settingKey));
     for (const key of uniqueKeys) {
-      if (this.settings?.connect) {
-        const id = this.settings.connect(`changed::${key}`, () => {
-          const accel = readShortcut(key);
-          for (const entry of this.boundItems) {
-            if (entry.settingKey === key)
-              entry.item.label.set_text(formatMenuLabel(entry.label, accel));
-          }
-        });
-        this.settingsSignalIds.push(id);
-      }
+      const id = this.settings.connect(`changed::${key}`, () => {
+        const accel = readShortcut(key);
+        for (const entry of this.boundItems) {
+          if (entry.settingKey === key)
+            entry.item.label.set_text(formatMenuLabel(entry.label, accel));
+        }
+      });
+      this.settingsSignalIds.push(id);
     }
 
     btn.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
@@ -211,14 +205,11 @@ export class PanelIndicator {
 
   disable(): void {
     this.clearPendingAction();
-    for (const id of this.settingsSignalIds) {
-      try {
-        this.settings?.disconnect?.(id);
-      } catch {}
-    }
+    for (const id of this.settingsSignalIds)
+      this.settings.disconnect(id);
     this.settingsSignalIds = [];
     this.boundItems = [];
-    this.button?.destroy();
+    this.button!.destroy();
     this.button = null;
     this.panelBox = null;
     this.icon = null;

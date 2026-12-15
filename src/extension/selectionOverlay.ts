@@ -197,11 +197,7 @@ export class SelectionOverlay {
         return;
       }
 
-      if (
-        !this.grab ||
-        (typeof this.grab.is_revoked === 'function' && this.grab.is_revoked()) ||
-        (typeof this.grab.get_seat_state === 'function' && this.grab.get_seat_state() === 0)
-      ) {
+      if (this.grab.is_revoked()) {
         this.finish({ kind: 'cancelled' });
         return;
       }
@@ -229,15 +225,11 @@ export class SelectionOverlay {
     this.resolved = true;
 
     if (this.monitorsChangedId) {
-      try {
-        Main.layoutManager.disconnect(this.monitorsChangedId);
-      } catch {}
+      Main.layoutManager.disconnect(this.monitorsChangedId);
       this.monitorsChangedId = 0;
     }
     if (this.grab) {
-      try {
-        Main.popModal(this.grab);
-      } catch {}
+      Main.popModal(this.grab);
       this.grab = null;
     }
     if (this.root) {
@@ -250,7 +242,7 @@ export class SelectionOverlay {
     this.dimRight = null;
     this.selectionFrame = null;
     this.monitorBadges = [];
-    this.resolveFn?.(result);
+    this.resolveFn!(result);
     this.resolveFn = null;
   }
 
@@ -485,8 +477,8 @@ export class SelectionOverlay {
         if (this.resolved)
           return;
         this.lastHex = hex;
-        this.swatch?.set_style(`background-color: ${hex};`);
-        this.loupeLabel?.set_text(`${hex}  (${Math.round(this.curX)}, ${Math.round(this.curY)})`);
+        this.swatch.set_style(`background-color: ${hex};`);
+        this.loupeLabel.set_text(`${hex}  (${Math.round(this.curX)}, ${Math.round(this.curY)})`);
       })
       .catch(() => {});
   }

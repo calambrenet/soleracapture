@@ -287,6 +287,7 @@ async function testShortcutSwitchInPreferences(): Promise<void> {
 async function testDisableDropsPendingMenuAction(): Promise<void> {
   inShell(`const ext = capture();
     ext.indicator.boundItems.find(b => b.settingKey === 'shortcut-region').item.activate(null);
+    ext.clickHighlighter.spawnRipple(100, 100, 1);
     ext.disable();
     ext.enable();
     return true`);

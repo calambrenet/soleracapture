@@ -53,7 +53,7 @@ export function captureFrozenStage(): Promise<FrozenStage> {
         const raw = shooter.screenshot_stage_to_content_finish(res);
         const [content, scale, cursorContent, cursorPoint, cursorScale] = raw;
         const texture = content.get_texture();
-        const cursorTexture = cursorContent?.get_texture?.() ?? null;
+        const cursorTexture = cursorContent?.get_texture() ?? null;
         const cursor: FrozenCursor | null =
           cursorTexture && cursorPoint
             ? {
@@ -79,18 +79,16 @@ export function captureFrozenStage(): Promise<FrozenStage> {
 }
 
 export function listCaptureMonitors(): MonitorInfo[] {
-  const monitors: any[] = Main.layoutManager.monitors ?? [];
-  const primaryIdx: number = Main.layoutManager.primaryIndex ?? 0;
-  return monitors.map((m: any, idx: number) => ({
-    index: typeof m.index === 'number' ? m.index : idx,
-    name: fmt(_('Monitor {number}'), { number: idx + 1 }),
+  return Main.layoutManager.monitors.map((m: any) => ({
+    index: m.index,
+    name: fmt(_('Monitor {number}'), { number: m.index + 1 }),
     rect: {
       x: m.x,
       y: m.y,
       width: m.width,
       height: m.height,
     },
-    isPrimary: idx === primaryIdx || m.index === primaryIdx,
+    isPrimary: m.index === Main.layoutManager.primaryIndex,
   }));
 }
 
@@ -108,7 +106,7 @@ export function listCaptureWindows(activeWorkspaceOnly: boolean): CapturedWindow
   // Iterate top-to-bottom so we can mark windows covered by higher windows
   for (let i = actors.length - 1; i >= 0; i--) {
     const actor = actors[i];
-    const metaWin = actor.get_meta_window?.();
+    const metaWin = actor.get_meta_window();
     if (!metaWin || metaWin.is_skip_taskbar() || metaWin.minimized)
       continue;
     if (!VALID_WINDOW_TYPES.has(metaWin.get_window_type()))
@@ -160,8 +158,8 @@ export function compositeTextureToPng(
 ): Promise<any> {
   return new Promise((resolve, reject) => {
     const stream = Gio.MemoryOutputStream.new_resizable();
-    const texW = texture.get_width?.() ?? Number.MAX_SAFE_INTEGER;
-    const texH = texture.get_height?.() ?? Number.MAX_SAFE_INTEGER;
+    const texW = texture.get_width();
+    const texH = texture.get_height();
     const px = Math.max(0, Math.min(texW - 1, Math.round(x * scale)));
     const py = Math.max(0, Math.min(texH - 1, Math.round(y * scale)));
     const pw = Math.max(1, Math.min(texW - px, Math.round(width * scale)));
@@ -199,7 +197,7 @@ export function compositeTextureToPng(
 export function captureWindowActor(actor: any): Promise<any> {
   // paint_to_content renders the actor offscreen, capturing even occluded windows cleanly
   const content = actor.paint_to_content(null);
-  const texture = content?.get_texture?.();
+  const texture = content?.get_texture();
   if (!texture)
     return Promise.reject(new Error(_('Could not get the window contents')));
 
@@ -246,11 +244,7 @@ export function pickColorAt(x: number, y: number): Promise<{ r: number; g: numbe
     shooter.pick_color(rx, ry, (_src: any, res: any) => {
       pickInFlight = null;
       try {
-        const raw = shooter.pick_color_finish(res);
-        const color = Array.isArray(raw) ? raw[1] : raw;
-        const r = color?.red ?? 0;
-        const g = color?.green ?? 0;
-        const b = color?.blue ?? 0;
+        const [, { red: r, green: g, blue: b }] = shooter.pick_color_finish(res);
         resolve({ r, g, b, hex: rgbToHex(r, g, b) });
       } catch (err) {
         reject(err);
@@ -271,9 +265,8 @@ export async function pickColorExactAt(
 }
 
 export function errorMessage(err: unknown): string {
-  return err instanceof Error || typeof (err as any)?.message === 'string'
-    ? String((err as any).message)
-    : String(err);
+  // GLib errors are not instances of Error
+  return String((err as any)?.message ?? err);
 }
 
 export function copyTextToClipboard(text: string): void {
@@ -291,12 +284,8 @@ export function getEffectiveSaveDir(settings: any): string {
 let sharedNotifSource: any = null;
 
 export function destroyNotificationSource(): void {
-  if (sharedNotifSource) {
-    try {
-      sharedNotifSource.destroy();
-    } catch {}
-    sharedNotifSource = null;
-  }
+  // Its "destroy" handler clears the reference
+  sharedNotifSource?.destroy();
 }
 
 export function notifySavedInShell(title: string, body: string, filePath: string): void {
@@ -313,34 +302,29 @@ export function notifySavedInShell(title: string, body: string, filePath: string
     }
   };
 
-  try {
-    if (!sharedNotifSource) {
-      sharedNotifSource = new MessageTray.Source({
-        title: 'SoleraCapture',
-        iconName: 'camera-photo-symbolic',
-      });
-      sharedNotifSource.connect('destroy', () => {
-        sharedNotifSource = null;
-      });
-      Main.messageTray.add(sharedNotifSource);
-    }
-
-    const notification = new MessageTray.Notification({
-      source: sharedNotifSource,
-      title,
-      body,
-      iconName,
-      isTransient: false,
+  if (!sharedNotifSource) {
+    sharedNotifSource = new MessageTray.Source({
+      title: 'SoleraCapture',
+      iconName: 'camera-photo-symbolic',
     });
-    if (filePath) {
-      notification.addAction(_('Open'), openTarget);
-      notification.connect('activated', openTarget);
-    }
-    sharedNotifSource.addNotification(notification);
-  } catch (err) {
-    logError(err, 'SoleraCapture: falling back to a plain notification');
-    Main.notify(title, body);
+    sharedNotifSource.connect('destroy', () => {
+      sharedNotifSource = null;
+    });
+    Main.messageTray.add(sharedNotifSource);
   }
+
+  const notification = new MessageTray.Notification({
+    source: sharedNotifSource,
+    title,
+    body,
+    iconName,
+    isTransient: false,
+  });
+  if (filePath) {
+    notification.addAction(_('Open'), openTarget);
+    notification.connect('activated', openTarget);
+  }
+  sharedNotifSource.addNotification(notification);
 }
 
 export async function deliverCapture(pngBytes: any, settings: any, tempFile: boolean): Promise<string> {

@@ -319,8 +319,8 @@ export function resolveSavePath(
 }
 
 export function getPrivateTempDir(): string {
-  const runtimeDir = GLib.get_user_runtime_dir?.() || '';
-  if (runtimeDir && GLib.file_test(runtimeDir, GLib.FileTest.IS_DIR)) {
+  const runtimeDir = GLib.get_user_runtime_dir();
+  if (GLib.file_test(runtimeDir, GLib.FileTest.IS_DIR)) {
     const dir = GLib.build_filenamev([runtimeDir, 'soleracapture']);
     GLib.mkdir_with_parents(dir, 0o700);
     return dir;

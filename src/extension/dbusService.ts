@@ -132,7 +132,7 @@ export class CaptureDBusService {
         [active, paused, elapsedSec, format, showClicks]: [boolean, boolean, number, string, boolean],
         invocation: any,
       ) => {
-        const sender = invocation.get_sender?.() || '';
+        const sender = invocation.get_sender() as string;
         if (active && sender)
           this.watchRecorderSender(sender);
         else if (!active)
@@ -157,11 +157,7 @@ export class CaptureDBusService {
   emitRecordingControl(action: RecordingControlAction): void {
     if (!this.exported)
       return;
-    try {
-      this.exported.emit_signal('RecordingControl', new GLib.Variant('(s)', [action]));
-    } catch (err) {
-      logError(err, 'SoleraCapture: could not emit the RecordingControl signal');
-    }
+    this.exported.emit_signal('RecordingControl', new GLib.Variant('(s)', [action]));
   }
 
   disable(): void {

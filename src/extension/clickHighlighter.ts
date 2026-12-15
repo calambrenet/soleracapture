@@ -44,19 +44,13 @@ export class ClickHighlighter {
 
   destroy(): void {
     this.stop();
-    for (const tid of this.pendingTimers) {
-      try {
-        GLib.source_remove(tid);
-      } catch {}
-    }
+    for (const tid of this.pendingTimers)
+      GLib.source_remove(tid);
     this.pendingTimers.clear();
 
-    for (const actor of this.activeActors) {
-      try {
-        actor.destroy();
-      } catch {}
-    }
-    this.activeActors.clear();
+    // Stopping the animation runs onStopped, which destroys the actor
+    for (const actor of this.activeActors)
+      actor.remove_all_transitions();
   }
 
   private start(): void {
@@ -96,15 +90,11 @@ export class ClickHighlighter {
   private stop(): void {
     this.enabled = false;
     if (this.stageCaptureId) {
-      try {
-        global.stage.disconnect(this.stageCaptureId);
-      } catch {}
+      global.stage.disconnect(this.stageCaptureId);
       this.stageCaptureId = 0;
     }
     if (this.pollId) {
-      try {
-        GLib.source_remove(this.pollId);
-      } catch {}
+      GLib.source_remove(this.pollId);
       this.pollId = 0;
     }
     this.lastMask = 0;
@@ -182,9 +172,7 @@ export class ClickHighlighter {
       mode: Clutter.AnimationMode.EASE_OUT_QUAD,
       onStopped: () => {
         this.activeActors.delete(circle);
-        try {
-          circle.destroy();
-        } catch {}
+        circle.destroy();
       },
     });
   }
