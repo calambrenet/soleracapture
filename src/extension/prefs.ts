@@ -4,6 +4,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+import { toggleSuggestedShortcut } from '../shared/core';
 import { loadOcrApiKey, storeOcrApiKeySecret } from '../shared/secrets';
 import { _, N_, fmt } from '../shared/i18n';
 
@@ -327,7 +328,7 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
 
       const resetBtn = new Gtk.Button({
         icon_name: 'edit-undo-symbolic',
-        tooltip_text: _('Restore the default shortcut'),
+        tooltip_text: _('Use the suggested shortcut'),
         valign: Gtk.Align.CENTER,
         has_frame: false,
       });
@@ -346,9 +347,14 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
     addSwitch(
       sysGroup,
       'replace-gnome-keybindings',
-      _('Replace GNOME\'s own shortcuts (Print Screen)'),
-      _('The original shortcuts are restored when the extension is disabled.'),
+      _('Use the suggested shortcuts (Print Screen)'),
+      _('Replaces GNOME\'s own screenshot shortcuts. They are restored when you turn this off.'),
     );
+    settings.connect('changed::replace-gnome-keybindings', () => {
+      const enabled = settings.get_boolean('replace-gnome-keybindings');
+      for (const { key, fallback } of SHORTCUT_DEFS)
+        settings.set_strv(key, toggleSuggestedShortcut(settings.get_strv(key), fallback, enabled));
+    });
     page.add(sysGroup);
 
     window.add(page);

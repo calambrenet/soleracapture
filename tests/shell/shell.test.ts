@@ -258,6 +258,33 @@ async function testFullScreenScrollNeverCapturesItsControls(): Promise<void> {
   await waitFor('the session folder to be removed', () => !exists(sessionDir));
 }
 
+async function testShortcutSwitchInPreferences(): Promise<void> {
+  const setSwitch = (on: boolean) =>
+    inShell(`capture().settings.set_boolean('replace-gnome-keybindings', ${on}); return true`);
+  const gnomeShortcut = () =>
+    inShell(`return capture().keybindings.gnomeKeybindings.get_strv('show-screenshot-ui').join()`);
+  const ownShortcuts = () =>
+    inShell(`return ['shortcut-region', 'shortcut-ocr'].map(k => capture().settings.get_strv(k).join()).join('|')`);
+
+  assert(gnomeShortcut() === 'Print' && ownShortcuts() === '|', 'no shortcuts out of the box');
+  setSwitch(true);
+  assert(gnomeShortcut() === '', "the switch takes over GNOME's shortcuts");
+  setSwitch(false);
+  assert(gnomeShortcut() === 'Print', "the switch gives GNOME's shortcuts back");
+
+  // With the keyfile backend two processes overwrite each other, so check only our own keys from here
+  inShell(`capture().settings.set_strv('shortcut-ocr', ['F9']); capture().openPreferences(); return true`);
+  await waitFor('the preferences window', () =>
+    inShell(`return global.get_window_actors().some(a => a.meta_window.get_wm_class() === 'org.gnome.Shell.Extensions')`),
+  );
+  await sleep(1000);
+  setSwitch(true);
+  await waitFor('the suggested shortcuts', () => ownShortcuts() === 'Print|F9');
+  setSwitch(false);
+  await waitFor('the suggested shortcuts to go', () => ownShortcuts() === '|F9');
+  inShell('global.get_window_actors().forEach(a => a.meta_window.delete(global.get_current_time())); return true');
+}
+
 async function testDisableAndEnable(): Promise<void> {
   inShell(`Main.extensionManager.disableExtension('soleracapture@soleralinux.org'); return true`);
   await sleep(500);
@@ -303,6 +330,7 @@ let failure: unknown = null;
       testSaveErrorIsNotified,
       testRecordings,
       testFullScreenScrollNeverCapturesItsControls,
+      testShortcutSwitchInPreferences,
       testDisableAndEnable,
       testShellLogIsClean,
     ]) {

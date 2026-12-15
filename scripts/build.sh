@@ -74,12 +74,19 @@ done < "$ROOT/po/LINGUAS"
 
 echo "Built SoleraCapture -> $ROOT/dist"
 
+# Solera Linux keeps its own defaults; dist/ holds the extensions.gnome.org ones
+apply_solera_defaults() {
+  cp "$ROOT/data/schemas/solera.gschema.override" "$1/"
+  glib-compile-schemas "$1/"
+}
+
 if [[ "$DO_INSTALL" -eq 1 ]]; then
   TARGET_EXT="$HOME/.local/share/gnome-shell/extensions/$EXT_UUID"
   TARGET_BIN="$HOME/.local/bin"
   rm -rf "$TARGET_EXT"
   mkdir -p "$TARGET_EXT" "$TARGET_BIN"
   cp -r "$DIST_EXT/." "$TARGET_EXT/"
+  apply_solera_defaults "$TARGET_EXT/schemas"
   install -m 0755 "$DIST_BIN/soleracapture-shot" "$TARGET_BIN/soleracapture-shot"
   install -m 0755 "$DIST_BIN/soleracapture-ocr" "$TARGET_BIN/soleracapture-ocr"
   install -m 0755 "$DIST_BIN/soleracapture-record" "$TARGET_BIN/soleracapture-record"
@@ -95,6 +102,7 @@ if [[ -n "$DESTDIR" ]]; then
   SYS_APPS="$DESTDIR/usr/share/applications"
   mkdir -p "$SYS_EXT" "$SYS_BIN" "$SYS_SCHEMAS" "$SYS_APPS"
   cp -r "$DIST_EXT/." "$SYS_EXT/"
+  apply_solera_defaults "$SYS_EXT/schemas"
   install -m 0755 "$DIST_BIN/soleracapture-shot" "$SYS_BIN/soleracapture-shot"
   install -m 0755 "$DIST_BIN/soleracapture-ocr" "$SYS_BIN/soleracapture-ocr"
   install -m 0755 "$DIST_BIN/soleracapture-record" "$SYS_BIN/soleracapture-record"

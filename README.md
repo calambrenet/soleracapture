@@ -18,7 +18,8 @@ Dual-process design, 0 MB idle overhead:
 
 1. **GNOME Shell extension** (`soleracapture@soleralinux.org`) — lives inside
    `gnome-shell`: panel indicator, global keybindings (replaces and restores
-   GNOME's native `Print` shortcuts), instant frozen-state capture, occluded
+   GNOME's native `Print` shortcuts when enabled in the preferences; Solera Linux
+   enables them by default), instant frozen-state capture, occluded
    window capture, interactive region/window selector with magnifier and
    color picker, and a D-Bus service used by the CLIs.
 2. **On-demand GTK4/Libadwaita UI** (`soleracapture-ui`) — launched only when

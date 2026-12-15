@@ -385,7 +385,7 @@ msgid "Change"
 msgstr ""
 
 #: src/extension/prefs.ts
-msgid "Restore the default shortcut"
+msgid "Use the suggested shortcut"
 msgstr ""
 
 #: src/extension/prefs.ts
@@ -393,11 +393,11 @@ msgid "GNOME integration"
 msgstr ""
 
 #: src/extension/prefs.ts
-msgid "Replace GNOME's own shortcuts (Print Screen)"
+msgid "Use the suggested shortcuts (Print Screen)"
 msgstr ""
 
 #: src/extension/prefs.ts
-msgid "The original shortcuts are restored when the extension is disabled."
+msgid "Replaces GNOME's own screenshot shortcuts. They are restored when you turn this off."
 msgstr ""
 
 #: src/extension/scrollCapture.ts

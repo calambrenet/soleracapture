@@ -1,0 +1,10 @@
+# Defaults for Solera Linux. The extensions.gnome.org package must not ship shortcuts that use the clipboard.
+[org.gnome.shell.extensions.soleracapture]
+replace-gnome-keybindings=true
+shortcut-region=['Print']
+shortcut-screen=['<Shift>Print']
+shortcut-window=['<Alt>Print']
+shortcut-scroll=['<Ctrl><Shift>Print']
+shortcut-record=['<Ctrl><Shift><Alt>R']
+shortcut-ocr=['<Super><Shift>o']
+shortcut-color=['<Super><Shift>c']

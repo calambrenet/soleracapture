@@ -416,20 +416,20 @@ msgid "Change"
 msgstr "Cambiar"
 
 #: src/extension/prefs.ts
-msgid "Restore the default shortcut"
-msgstr "Restaurar atajo por defecto"
+msgid "Use the suggested shortcut"
+msgstr "Usar el atajo sugerido"
 
 #: src/extension/prefs.ts
 msgid "GNOME integration"
 msgstr "Integración con GNOME"
 
 #: src/extension/prefs.ts
-msgid "Replace GNOME's own shortcuts (Print Screen)"
-msgstr "Reemplazar atajos nativos de GNOME (Impr Pant)"
+msgid "Use the suggested shortcuts (Print Screen)"
+msgstr "Usar los atajos sugeridos (Impr Pant)"
 
 #: src/extension/prefs.ts
-msgid "The original shortcuts are restored when the extension is disabled."
-msgstr "Restaura automáticamente los atajos originales si desactivas la extensión."
+msgid "Replaces GNOME's own screenshot shortcuts. They are restored when you turn this off."
+msgstr "Sustituye los atajos de captura de GNOME. Se restauran al desactivarlo."
 
 #: src/extension/scrollCapture.ts
 msgid "Finish"
@@ -994,3 +994,4 @@ msgstr "Mover captura a la papelera"
 #: src/ui/thumbnail.ts
 msgid "Close (Esc)"
 msgstr "Cerrar (Esc)"
+

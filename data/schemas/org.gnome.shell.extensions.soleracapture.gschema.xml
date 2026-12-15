@@ -3,112 +3,112 @@
   <schema id="org.gnome.shell.extensions.soleracapture" path="/org/gnome/shell/extensions/soleracapture/">
     <key name="save-dir" type="s">
       <default>''</default>
-      <summary>Directorio de guardado</summary>
-      <description>Vacío usa Imágenes/Capturas de pantalla.</description>
+      <summary>Save folder</summary>
+      <description>Empty means Pictures/Screenshots.</description>
     </key>
     <key name="filename-template" type="s">
       <default>'SoleraCapture_%Y-%m-%d_%H-%M-%S.png'</default>
-      <summary>Plantilla de nombre de archivo</summary>
+      <summary>File name template</summary>
     </key>
     <key name="include-cursor" type="b">
       <default>false</default>
-      <summary>Incluir cursor en las capturas</summary>
+      <summary>Include the pointer in screenshots</summary>
     </key>
     <key name="copy-to-clipboard" type="b">
       <default>true</default>
-      <summary>Copiar automáticamente al portapapeles</summary>
+      <summary>Copy captures to the clipboard automatically</summary>
     </key>
     <key name="save-to-file" type="b">
       <default>true</default>
-      <summary>Guardar automáticamente en archivo</summary>
+      <summary>Save captures to a file automatically</summary>
     </key>
     <key name="show-thumbnail" type="b">
       <default>true</default>
-      <summary>Mostrar miniatura flotante tras capturar</summary>
+      <summary>Show a floating thumbnail after capturing</summary>
     </key>
     <key name="thumbnail-timeout" type="i">
       <default>6</default>
-      <summary>Segundos antes de ocultar la miniatura (0 = manual)</summary>
+      <summary>Seconds before the thumbnail closes (0 = manually)</summary>
     </key>
     <key name="replace-gnome-keybindings" type="b">
-      <default>true</default>
-      <summary>Reemplazar atajos nativos de captura de GNOME</summary>
+      <default>false</default>
+      <summary>Replace GNOME's own screenshot shortcuts</summary>
     </key>
     <key name="saved-gnome-keybindings" type="s">
       <default>''</default>
-      <summary>Respaldo JSON de los atajos originales de GNOME</summary>
+      <summary>JSON backup of the original GNOME shortcuts</summary>
     </key>
     <key name="shortcut-region" type="as">
-      <default>['Print']</default>
-      <summary>Atajo para capturar región</summary>
+      <default>[]</default>
+      <summary>Shortcut to capture a region</summary>
     </key>
     <key name="shortcut-screen" type="as">
-      <default>['&lt;Shift&gt;Print']</default>
-      <summary>Atajo para capturar pantalla completa</summary>
+      <default>[]</default>
+      <summary>Shortcut to capture the full screen</summary>
     </key>
     <key name="shortcut-window" type="as">
-      <default>['&lt;Alt&gt;Print']</default>
-      <summary>Atajo para capturar ventana</summary>
+      <default>[]</default>
+      <summary>Shortcut to capture a window</summary>
     </key>
     <key name="shortcut-color" type="as">
-      <default>['&lt;Super&gt;&lt;Shift&gt;c']</default>
-      <summary>Atajo para selector de color</summary>
+      <default>[]</default>
+      <summary>Shortcut for the color picker</summary>
     </key>
     <key name="shortcut-scroll" type="as">
-      <default>['&lt;Ctrl&gt;&lt;Shift&gt;Print']</default>
-      <summary>Atajo para captura con scroll</summary>
+      <default>[]</default>
+      <summary>Shortcut for a scrolling capture</summary>
     </key>
     <key name="shortcut-ocr" type="as">
-      <default>['&lt;Super&gt;&lt;Shift&gt;o']</default>
-      <summary>Atajo para extraer texto (OCR)</summary>
+      <default>[]</default>
+      <summary>Shortcut to extract text (OCR)</summary>
     </key>
     <key name="shortcut-record" type="as">
-      <default>['&lt;Ctrl&gt;&lt;Shift&gt;&lt;Alt&gt;R']</default>
-      <summary>Atajo para grabar pantalla o región</summary>
+      <default>[]</default>
+      <summary>Shortcut to record the screen or a region</summary>
     </key>
     <key name="record-format" type="s">
       <default>'mp4'</default>
-      <summary>Formato de grabación por defecto</summary>
+      <summary>Default recording format</summary>
     </key>
     <key name="record-fps" type="i">
       <default>30</default>
-      <summary>FPS por defecto para grabación</summary>
+      <summary>Default recording FPS</summary>
     </key>
     <key name="record-desktop-audio" type="b">
       <default>false</default>
-      <summary>Grabar audio del escritorio por defecto</summary>
+      <summary>Record desktop audio by default</summary>
     </key>
     <key name="record-mic-audio" type="b">
       <default>false</default>
-      <summary>Grabar micrófono por defecto</summary>
+      <summary>Record the microphone by default</summary>
     </key>
     <key name="record-show-clicks" type="b">
       <default>true</default>
-      <summary>Mostrar animación de clics de ratón durante la grabación</summary>
+      <summary>Show mouse click animation while recording</summary>
     </key>
     <key name="ocr-backend" type="s">
       <default>'tesseract'</default>
-      <summary>Motor OCR (tesseract o http)</summary>
+      <summary>OCR engine (tesseract or http)</summary>
     </key>
     <key name="ocr-langs" type="s">
       <default>'spa+eng'</default>
-      <summary>Idiomas para Tesseract</summary>
+      <summary>Tesseract languages</summary>
     </key>
     <key name="ocr-api-url" type="s">
       <default>''</default>
-      <summary>URL de endpoint OCR/Vision externo</summary>
+      <summary>External OCR/Vision endpoint URL</summary>
     </key>
     <key name="ocr-api-key" type="s">
       <default>''</default>
-      <summary>API Key para endpoint OCR externo</summary>
+      <summary>API key for the external OCR endpoint</summary>
     </key>
     <key name="ocr-api-model" type="s">
       <default>'gpt-4o-mini'</default>
-      <summary>Modelo para API OCR/Vision</summary>
+      <summary>OCR/Vision API model</summary>
     </key>
     <key name="ocr-cache-enabled" type="b">
       <default>true</default>
-      <summary>Guardar caché local de resultados OCR</summary>
+      <summary>Keep a local cache of OCR results</summary>
     </key>
   </schema>
 </schemalist>

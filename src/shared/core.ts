@@ -371,6 +371,13 @@ export function pruneStagingDir(stagingDir: string, nowSec = Date.now() / 1000):
   }
 }
 
+/** Shortcut to store when the suggested set is switched on or off, sparing the customized ones. */
+export function toggleSuggestedShortcut(current: string[], suggested: string[], enabled: boolean): string[] {
+  if (enabled)
+    return current.length > 0 ? current : suggested;
+  return current.join() === suggested.join() ? [] : current;
+}
+
 export function createShmTempPath(prefix = 'soleracapture'): string {
   const base = getPrivateTempDir();
   const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;

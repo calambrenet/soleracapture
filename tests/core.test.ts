@@ -33,6 +33,7 @@ import {
   resolveSavePath,
   rgbToHex,
   selectRecordableWindows,
+  toggleSuggestedShortcut,
 } from '../src/shared/core';
 import {
   cloneData,
@@ -538,5 +539,11 @@ assertEq(
   assertEq(listing(), ['other.txt'], 'pruneStagingDir drops week-old recordings, never unknown files');
   removeDirRecursive(dir);
 }
+
+// 19. The preferences switch never touches customized shortcuts
+assertEq(toggleSuggestedShortcut([], ['Print'], true), ['Print'], 'switch on fills an empty shortcut');
+assertEq(toggleSuggestedShortcut(['F9'], ['Print'], true), ['F9'], 'switch on keeps a custom shortcut');
+assertEq(toggleSuggestedShortcut(['Print'], ['Print'], false), [], 'switch off clears a suggested shortcut');
+assertEq(toggleSuggestedShortcut(['F9'], ['Print'], false), ['F9'], 'switch off keeps a custom shortcut');
 
 print('ALL SOLERACAPTURE SELF-CHECKS PASSED');
