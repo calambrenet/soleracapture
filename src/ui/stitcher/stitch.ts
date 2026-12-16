@@ -3,6 +3,7 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import { _ } from '../../shared/i18n';
+import { saveSurfacePng } from '../editor/render';
 
 export interface ShiftMatch {
   dy: number;
@@ -17,6 +18,8 @@ export interface StaticBands {
 
 const MAX_STATIC_FRACTION = 0.35;
 const STATIC_TOLERANCE = 8;
+// Cairo surfaces cannot go past 32767 px
+const MAX_HEIGHT = 32000;
 
 /**
  * Measures the rows that stay put at the top and bottom of two consecutive frames:
@@ -146,7 +149,7 @@ export function findVerticalShift(
 export function stitchFramesToPng(
   framePaths: string[],
   outPath: string,
-): { path: string; width: number; height: number; usedFrames: number; skippedJumps: number } {
+): { path: string; width: number; height: number; usedFrames: number; skippedJumps: number; cropped: boolean } {
   if (framePaths.length === 0)
     throw new Error(_('There are no frames to stitch'));
 
@@ -195,7 +198,7 @@ export function stitchFramesToPng(
   const lastY = Math.max(...placements.map(p => p.y));
   const maxY = lastY + height;
 
-  const totalHeight = Math.min(32000, Math.max(height, maxY - minY));
+  const totalHeight = Math.min(MAX_HEIGHT, Math.max(height, maxY - minY));
   const outSurface = new Cairo.ImageSurface(Cairo.Format.ARGB32, width, totalHeight);
   const cr = new Cairo.Context(outSurface);
 
@@ -213,13 +216,16 @@ export function stitchFramesToPng(
   }
   cr.$dispose();
 
-  const outFile = Gio.File.new_for_path(outPath);
-  const parent = outFile.get_parent();
-  if (parent && !parent.query_exists(null))
-    parent.make_directory_with_parents(null);
-  outSurface.writeToPNG(outPath);
+  saveSurfacePng(outSurface, outPath);
 
-  return { path: outPath, width, height: totalHeight, usedFrames: placements.length, skippedJumps };
+  return {
+    path: outPath,
+    width,
+    height: totalHeight,
+    usedFrames: placements.length,
+    skippedJumps,
+    cropped: maxY - minY > totalHeight,
+  };
 }
 
 export function listSortedFrames(dirPath: string): string[] {

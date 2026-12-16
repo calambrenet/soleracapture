@@ -62,6 +62,11 @@ export const DBUS_IFACE_XML = `
 </node>
 `;
 
+export function errorMessage(err: unknown): string {
+  // GLib errors are not instances of Error
+  return String((err as any)?.message ?? err);
+}
+
 export interface Rect {
   x: number;
   y: number;
@@ -284,23 +289,82 @@ export function expandHomeDir(path: string, homeDir: string = GLib.get_home_dir(
   return trimmed;
 }
 
-export function ensureUniquePath(
-  filePath: string,
-  existsFn: (p: string) => boolean = p => GLib.file_test(p, GLib.FileTest.EXISTS),
-): string {
-  if (!existsFn(filePath))
+/** "shot.png" for 0, "shot_1.png" for 1 and so on. */
+function numberedPath(filePath: string, n: number): string {
+  if (n === 0)
     return filePath;
   const dot = filePath.lastIndexOf('.');
   const slash = filePath.lastIndexOf('/');
   const hasExt = dot > slash && dot > 0;
   const stem = hasExt ? filePath.slice(0, dot) : filePath;
   const ext = hasExt ? filePath.slice(dot) : '';
-  for (let i = 1; i < 10000; i++) {
-    const candidate = `${stem}_${i}${ext}`;
+  return `${stem}_${n}${ext}`;
+}
+
+export function ensureUniquePath(
+  filePath: string,
+  existsFn: (p: string) => boolean = p => GLib.file_test(p, GLib.FileTest.EXISTS),
+): string {
+  for (let n = 0; ; n++) {
+    const candidate = numberedPath(filePath, n);
     if (!existsFn(candidate))
       return candidate;
   }
-  return `${stem}_${Date.now()}${ext}`;
+}
+
+function existsAsync(path: string): Promise<boolean> {
+  return new Promise(resolve => {
+    Gio.File.new_for_path(path).query_info_async(
+      'standard::type',
+      Gio.FileQueryInfoFlags.NONE,
+      GLib.PRIORITY_DEFAULT,
+      null,
+      (file: any, res: any) => {
+        try {
+          file.query_info_finish(res);
+          resolve(true);
+        } catch {
+          resolve(false);
+        }
+      },
+    );
+  });
+}
+
+/** For gnome-shell, where a save folder on a stalled network mount must not block. */
+export async function ensureUniquePathAsync(filePath: string): Promise<string> {
+  for (let n = 0; ; n++) {
+    const candidate = numberedPath(filePath, n);
+    if (!(await existsAsync(candidate)))
+      return candidate;
+  }
+}
+
+function makeDirAsync(dir: any): Promise<void> {
+  return new Promise((resolve, reject) => {
+    dir.make_directory_async(GLib.PRIORITY_DEFAULT, null, (_d: any, res: any) => {
+      try {
+        dir.make_directory_finish(res);
+        resolve();
+      } catch (err) {
+        reject(err);
+      }
+    });
+  });
+}
+
+/** Creates a folder and its parents without blocking. An existing one is fine. */
+export async function makeDirsAsync(dir: any): Promise<void> {
+  try {
+    await makeDirAsync(dir);
+  } catch (err: any) {
+    if (err.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
+      return;
+    if (!err.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+      throw err;
+    await makeDirsAsync(dir.get_parent());
+    await makeDirAsync(dir);
+  }
 }
 
 export function resolveSavePath(
@@ -401,33 +465,25 @@ export function atomicWriteBytes(filePath: string, bytes: any): string {
   return filePath;
 }
 
-export function atomicWriteBytesAsync(filePath: string, bytes: any): Promise<string> {
+export async function atomicWriteBytesAsync(filePath: string, bytes: any): Promise<string> {
+  const file = Gio.File.new_for_path(filePath);
+  await makeDirsAsync(file.get_parent());
   return new Promise((resolve, reject) => {
-    try {
-      const file = Gio.File.new_for_path(filePath);
-      const parent = file.get_parent();
-      if (parent && !parent.query_exists(null))
-        parent.make_directory_with_parents(null);
-
-      const gbytes = bytes instanceof GLib.Bytes ? bytes : new GLib.Bytes(bytes);
-      file.replace_contents_bytes_async(
-        gbytes,
-        null,
-        false,
-        Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION,
-        null,
-        (_f: any, res: any) => {
-          try {
-            file.replace_contents_finish(res);
-            resolve(filePath);
-          } catch (err) {
-            reject(err);
-          }
-        },
-      );
-    } catch (err) {
-      reject(err);
-    }
+    file.replace_contents_bytes_async(
+      bytes instanceof GLib.Bytes ? bytes : new GLib.Bytes(bytes),
+      null,
+      false,
+      Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION,
+      null,
+      (_f: any, res: any) => {
+        try {
+          file.replace_contents_finish(res);
+          resolve(filePath);
+        } catch (err) {
+          reject(err);
+        }
+      },
+    );
   });
 }
 
@@ -436,6 +492,36 @@ export function resolveUiBinary(): string {
   if (GLib.file_test(localBin, GLib.FileTest.IS_EXECUTABLE))
     return localBin;
   return GLib.find_program_in_path('soleracapture-ui') || localBin;
+}
+
+export function findTesseract(): string | null {
+  const inPath = GLib.find_program_in_path('tesseract');
+  if (inPath)
+    return inPath;
+  const brewPath = '/home/linuxbrew/.linuxbrew/bin/tesseract';
+  return GLib.file_test(brewPath, GLib.FileTest.IS_EXECUTABLE) ? brewPath : null;
+}
+
+export function getOcrCacheDir(): string {
+  return GLib.build_filenamev([GLib.get_user_cache_dir(), 'soleracapture', 'ocr']);
+}
+
+export function clearOcrCache(): number {
+  const folder = Gio.File.new_for_path(getOcrCacheDir());
+  if (!folder.query_exists(null))
+    return 0;
+
+  let removed = 0;
+  const enumerator = folder.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+  let info: any;
+  while ((info = enumerator.next_file(null)) !== null) {
+    if (info.get_name().endsWith('.json')) {
+      folder.get_child(info.get_name()).delete(null);
+      removed++;
+    }
+  }
+  enumerator.close(null);
+  return removed;
 }
 
 export function removeDirRecursive(dirPath: string): void {

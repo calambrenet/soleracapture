@@ -3,7 +3,14 @@ import GLib from 'gi://GLib';
 import Gst from 'gi://Gst?version=1.0';
 import { getStagingDir, Rect } from '../../shared/core';
 import { _, fmt } from '../../shared/i18n';
-import { getFileSize, getStagingMkvPath, hasFfmpeg, remuxMkvToMp4, runSubprocessAsync } from './finalize';
+import {
+  getAnimationStagingName,
+  getFileSize,
+  getStagingMkvPath,
+  hasFfmpeg,
+  remuxMkvToMp4,
+  runSubprocessAsync,
+} from './finalize';
 
 export type RecordFormat = 'mp4' | 'webm' | 'mkv' | 'gif' | 'webp' | 'apng';
 
@@ -21,7 +28,6 @@ export interface RecordOptions {
   micAudio: boolean;
   micDevice?: string;
   outputPath: string;
-  durationSec: number;
   onExternalStop?: () => void;
   onStatus?: (message: string) => void;
 }
@@ -502,7 +508,7 @@ export class ScreenRecorder {
     let gstTarget = this.opts.outputPath;
     if (isAnim) {
       this.stagingKind = 'anim';
-      gstTarget = this.stagingMkvPath = GLib.build_filenamev([getStagingDir(), `recording-${Date.now()}.mkv`]);
+      gstTarget = this.stagingMkvPath = GLib.build_filenamev([getStagingDir(), getAnimationStagingName()]);
     } else if (this.opts.format === 'mp4' && ffmpegAvailable) {
       // Stage crash-safe MKV right next to the destination MP4 on disk (never in /tmp RAM)
       this.stagingKind = 'mp4-remux';

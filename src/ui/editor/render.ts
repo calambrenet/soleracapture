@@ -1,8 +1,9 @@
 import Cairo from 'cairo';
+import Gdk from 'gi://Gdk?version=4.0';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import { createShmTempPath } from '../../shared/core';
+import { atomicWriteBytes, createShmTempPath } from '../../shared/core';
 import { _ } from '../../shared/i18n';
 import {
   Annotation,
@@ -81,7 +82,7 @@ function drawAnnotation(cr: any, baseSurface: any, ann: Annotation): void {
       break;
     }
     case 'filled-rect': {
-      const [r, g, b, a] = parseHexRgba(ann.color, 0.92);
+      const [r, g, b, a] = parseHexRgba(ann.color, 1);
       cr.setSourceRGBA(r, g, b, a);
       cr.rectangle(
         Math.min(ann.x1, ann.x2),
@@ -330,6 +331,13 @@ export function renderEditorScene(
   }
 }
 
+/** Cairo's writeToPNG truncates the target first and reports no error, not even on a full disk. */
+export function saveSurfacePng(surface: any, outPath: string): string {
+  const pixbuf = Gdk.pixbuf_get_from_surface(surface, 0, 0, surface.getWidth(), surface.getHeight());
+  const [, bytes] = pixbuf.save_to_bufferv('png', [], []);
+  return atomicWriteBytes(outPath, bytes);
+}
+
 export function exportAnnotatedPng(
   baseSurface: any,
   state: EditorState,
@@ -347,11 +355,5 @@ export function exportAnnotatedPng(
   renderEditorScene(cr, baseSurface, state, null, null, wmSurface);
   cr.$dispose();
 
-  const file = Gio.File.new_for_path(outPath);
-  const parent = file.get_parent();
-  if (parent && !parent.query_exists(null))
-    parent.make_directory_with_parents(null);
-
-  outSurface.writeToPNG(outPath);
-  return outPath;
+  return saveSurfacePng(outSurface, outPath);
 }

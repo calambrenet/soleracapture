@@ -4,9 +4,11 @@ import GLib from 'gi://GLib';
 import Gst from 'gi://Gst?version=1.0';
 import { RecordFormat, ScreenRecorder } from '../src/ui/recorder/engine';
 import {
+  getAnimationStagingName,
   getFileSize,
   getStagingMkvPath,
   parseStagingMkvPath,
+  recoverInterruptedAnimations,
   recoverInterruptedRecordings,
   remuxMkvToMp4,
 } from '../src/ui/recorder/finalize';
@@ -64,7 +66,6 @@ function record(fileName: string, format: RecordFormat, caps = 'video/x-raw,widt
     desktopAudio: false,
     micAudio: false,
     outputPath: `${dir}/${fileName}`,
-    durationSec: 0,
     onExternalStop: notifyStop,
   });
   recorder.launchPipeline(1);
@@ -212,6 +213,26 @@ async function testFailedRemuxKeepsExistingOutput(): Promise<void> {
   assertEq(getFileSize(staged) > 0, true, 'a failed remux keeps the source');
 }
 
+async function testInterruptedAnimations(): Promise<void> {
+  const staging = `${dir}/staging`;
+  const target = `${dir}/videos`;
+  GLib.mkdir_with_parents(staging, 0o700);
+  const startMs = new Date(2026, 0, 2, 3, 4, 5).getTime();
+  GLib.file_set_contents(`${staging}/${getAnimationStagingName(startMs, 111)}`, 'footage');
+  GLib.file_set_contents(`${staging}/recording-${startMs}.mkv`, 'older version');
+  GLib.file_set_contents(`${staging}/${getAnimationStagingName(startMs, 333)}`, '');
+  GLib.file_set_contents(`${staging}/${getAnimationStagingName(startMs, 444)}`, 'still recording');
+
+  const recovered = recoverInterruptedAnimations(staging, target, pid => pid === 444);
+  assertEq(recovered.length, 2, 'two animations are recovered');
+  assertEq(
+    listDir(target),
+    ['SoleraRecord_2026-01-02_03-04-05.mkv', 'SoleraRecord_2026-01-02_03-04-05_1.mkv'],
+    'interrupted animations end up where the user can see them',
+  );
+  assertEq(listDir(staging), [getAnimationStagingName(startMs, 444)], 'the live one stays');
+}
+
 assertEq(parseStagingMkvPath('/v/a.1.mp4.77.part.mkv'), { outputPath: '/v/a.1.mp4', pid: 77 }, 'staging name round trip');
 assertEq(parseStagingMkvPath('/v/a.mkv'), null, 'ordinary MKV files are not staging files');
 
@@ -227,6 +248,7 @@ let failure: unknown = null;
       testPausedAndDiscard,
       testRecovery,
       testFailedRemuxKeepsExistingOutput,
+      testInterruptedAnimations,
     ]) {
       await test();
       print(`ok ${test.name}`);

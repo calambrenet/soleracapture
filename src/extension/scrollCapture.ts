@@ -7,7 +7,6 @@ import {
   atomicWriteBytesAsync,
   computeScrollHudPosition,
   getStagingDir,
-  pruneStagingDir,
   Rect,
   removeDirRecursive,
 } from '../shared/core';
@@ -40,13 +39,7 @@ export class ScrollCaptureSession {
     private onFinish: (sessionDir: string, frameCount: number) => void,
     private onCancel: () => void,
   ) {
-    const stagingDir = getStagingDir();
-    try {
-      pruneStagingDir(stagingDir);
-    } catch (err) {
-      logError(err, 'SoleraCapture: could not prune old frames');
-    }
-    this.sessionDir = GLib.build_filenamev([stagingDir, `scroll-${Date.now()}`]);
+    this.sessionDir = GLib.build_filenamev([getStagingDir(), `scroll-${Date.now()}`]);
     GLib.mkdir_with_parents(this.sessionDir, 0o700);
   }
 
@@ -142,7 +135,8 @@ export class ScrollCaptureSession {
     if (this.stopped)
       return;
     this.cleanupUi();
-    removeDirRecursive(this.sessionDir);
+    // A frame still being written would bring the folder back
+    Promise.allSettled(this.pendingWrites).finally(() => removeDirRecursive(this.sessionDir));
     this.onCancel();
   }
 

@@ -69,6 +69,23 @@ GNOME Shell discovers the extension, then:
 gnome-extensions enable soleracapture@soleralinux.org
 ```
 
+## Uninstalling
+
+Disable the extension **before** removing it, so that it gives GNOME its own
+`Print` shortcuts back:
+
+```bash
+gnome-extensions disable soleracapture@soleralinux.org
+```
+
+If it was removed while enabled and `Print` no longer works, restore them with:
+
+```bash
+for key in show-screenshot-ui screenshot screenshot-window show-screen-recording-ui; do
+  gsettings reset org.gnome.shell.keybindings "$key"
+done
+```
+
 ## Packaging in Solera
 
 The monorepo `solera/packages/soleracapture/PKGBUILD` downloads a tagged

@@ -4,6 +4,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {
   atomicWriteBytes,
+  atomicWriteBytesAsync,
   BUTTON1_MASK,
   BUTTON2_MASK,
   BUTTON3_MASK,
@@ -15,6 +16,7 @@ import {
   createShmTempPath,
   detectNewlyPressedButtons,
   ensureUniquePath,
+  ensureUniquePathAsync,
   expandHomeDir,
   findMonitorAtPoint,
   findPrimaryMonitorIndex,
@@ -45,7 +47,7 @@ import {
 import { fmt, formatMenuLabel } from '../src/shared/i18n';
 import { exportAnnotatedPng } from '../src/ui/editor/render';
 import { convertExportColorMode, hasHeifEncoder, replaceExtension } from '../src/ui/hdr/export';
-import { formatSelectedWords, parseTesseractTsv, selectWordsInRect } from '../src/ui/ocr/engine';
+import { formatSelectedWords, parseHttpOcrResponse, parseTesseractTsv, selectWordsInRect } from '../src/ui/ocr/engine';
 import { buildGstPipeline, isAnimatedFormat } from '../src/ui/recorder/engine';
 import { findStaticBands, stitchFramesToPng } from '../src/ui/stitcher/stitch';
 
@@ -545,5 +547,122 @@ assertEq(toggleSuggestedShortcut([], ['Print'], true), ['Print'], 'switch on fil
 assertEq(toggleSuggestedShortcut(['F9'], ['Print'], true), ['F9'], 'switch on keeps a custom shortcut');
 assertEq(toggleSuggestedShortcut(['Print'], ['Print'], false), [], 'switch off clears a suggested shortcut');
 assertEq(toggleSuggestedShortcut(['F9'], ['Print'], false), ['F9'], 'switch off keeps a custom shortcut');
+
+const thrownBy = (fn: () => unknown): string => {
+  try {
+    fn();
+  } catch (err) {
+    return (err as Error).message;
+  }
+  return '';
+};
+
+// 20. A failed save is reported and leaves the original alone
+{
+  const dir = GLib.dir_make_tmp('sc-save-XXXXXX');
+  const surface = new Cairo.ImageSurface(Cairo.Format.ARGB32, 20, 20);
+  GLib.file_set_contents(`${dir}/file`, 'x');
+  const state = createInitialEditorState();
+  assertEq(thrownBy(() => exportAnnotatedPng(surface, state, `${dir}/file/out.png`, null)) !== '', true, 'save error');
+  assertEq(thrownBy(() => exportAnnotatedPng(surface, state, '/dev/full/out.png', null)) !== '', true, 'device error');
+  assertEq(GLib.file_test(`${dir}/file`, GLib.FileTest.IS_REGULAR), true, 'a failed save touches nothing');
+
+  // 21. Saving from gnome-shell creates the folders and never reuses a name
+  const target = `${dir}/a/b/shot.png`;
+  await atomicWriteBytesAsync(await ensureUniquePathAsync(target), new TextEncoder().encode('one'));
+  await atomicWriteBytesAsync(await ensureUniquePathAsync(target), new TextEncoder().encode('two'));
+  const read = (path: string) => new TextDecoder().decode(GLib.file_get_contents(path)[1]);
+  assertEq([read(target), read(`${dir}/a/b/shot_1.png`)], ['one', 'two'], 'both captures are kept');
+  const failed = await atomicWriteBytesAsync(`${dir}/file/shot.png`, new Uint8Array(1)).catch(() => 'rejected');
+  assertEq(failed, 'rejected', 'an unusable folder is reported');
+  for (const sub of ['a/b', 'a', ''])
+    removeDirRecursive(`${dir}/${sub}`);
+}
+
+// 22. A filled rectangle hides what is below
+{
+  const surface = new Cairo.ImageSurface(Cairo.Format.ARGB32, 40, 10);
+  const cr = new Cairo.Context(surface);
+  cr.setSourceRGBA(1, 1, 1, 1);
+  cr.rectangle(0, 0, 20, 10);
+  cr.fill();
+  cr.$dispose();
+  const state = createInitialEditorState();
+  state.annotations.push(
+    { id: 1, kind: 'filled-rect', x1: 0, y1: 0, x2: 40, y2: 10, color: '#111827', strokeWidth: 4 },
+  );
+  const out = createShmTempPath('sc-redact-test');
+  exportAnnotatedPng(surface, state, out, null);
+  const pix = GdkPixbuf.Pixbuf.new_from_file(out);
+  const pixels = pix.get_pixels();
+  const at = (x: number) => Array.from(pixels.slice(x * pix.get_n_channels(), x * pix.get_n_channels() + 3));
+  assertEq([at(5), at(35)], [[17, 24, 39], [17, 24, 39]], 'white and empty areas end up identical');
+  Gio.File.new_for_path(out).delete(null);
+}
+
+// 23. Stitching past the maximum height says so
+{
+  const dir = GLib.dir_make_tmp('sc-cropped-XXXXXX');
+  const frames: string[] = [];
+  for (let f = 0; f < 4; f++) {
+    const surface = new Cairo.ImageSurface(Cairo.Format.ARGB32, 64, 12000);
+    const cr = new Cairo.Context(surface);
+    for (let y = 0; y < 12000; y += 100) {
+      const row = (y + f * 8000) / 100;
+      cr.setSourceRGBA(((row * 53) % 255) / 255, ((row * 97) % 251) / 251, ((row * 131) % 241) / 241, 1);
+      cr.rectangle(0, y, 64, 100);
+      cr.fill();
+    }
+    cr.$dispose();
+    frames.push(`${dir}/frame-${f}.png`);
+    surface.writeToPNG(frames[f]);
+  }
+  const whole = stitchFramesToPng(frames.slice(0, 2), `${dir}/whole.png`);
+  assertEq([whole.height, whole.cropped], [20000, false], 'a capture that fits is not cropped');
+  const cut = stitchFramesToPng(frames, `${dir}/cut.png`);
+  assertEq([cut.height, cut.cropped], [32000, true], 'a capture that is too long is reported as cropped');
+  removeDirRecursive(dir);
+}
+
+// 24. HTTP OCR answers
+assertEq(
+  parseHttpOcrResponse(200, JSON.stringify({ choices: [{ message: { content: ' hello \n' } }] })),
+  { text: 'hello', words: [] },
+  'OpenAI compatible answer',
+);
+const httpWords = [{ text: 'hi', x: 1, y: 2, width: 3, height: 4, conf: 90 }];
+assertEq(
+  parseHttpOcrResponse(200, JSON.stringify({ text: 'hi', words: httpWords })),
+  { text: 'hi', words: httpWords },
+  'answer with word boxes',
+);
+assertEq(thrownBy(() => parseHttpOcrResponse(500, 'overloaded')).includes('500'), true, 'HTTP error with its status');
+
+// 25. soleracapture-ocr, with a Tesseract that only knows English
+{
+  const dir = GLib.dir_make_tmp('sc-ocr-XXXXXX');
+  GLib.file_set_contents(
+    `${dir}/tesseract`,
+    `#!/bin/sh
+[ "$4" = eng ] || exit 1
+printf 'h\\n5\\t1\\t1\\t1\\t1\\t1\\t1\\t2\\t3\\t4\\t95\\tfallback\\n'
+`,
+  );
+  GLib.chmod(`${dir}/tesseract`, 0o700);
+  const launcher = new Gio.SubprocessLauncher({
+    flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE,
+  });
+  launcher.setenv('PATH', `${dir}:${GLib.getenv('PATH')}`, true);
+  launcher.setenv('GSETTINGS_BACKEND', 'memory', true);
+  const ocr = (...args: string[]) => {
+    const proc = launcher.spawnv(['dist/bin/soleracapture-ocr', ...args]);
+    const [, stdout] = proc.communicate_utf8(null, null);
+    return [proc.get_exit_status(), stdout];
+  };
+  const [status, output] = ocr('probe');
+  assertEq([status, JSON.parse(output).text], [0, 'fallback'], 'the CLI falls back to English');
+  assertEq(ocr('/missing.png'), [1, ''], 'the CLI fails on a missing image');
+  removeDirRecursive(dir);
+}
 
 print('ALL SOLERACAPTURE SELF-CHECKS PASSED');

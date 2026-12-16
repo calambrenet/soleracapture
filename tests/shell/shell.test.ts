@@ -57,6 +57,14 @@ function inShell(code: string): any {
 const listWindows = (): WindowInfo[] => JSON.parse(callDBus(DBUS_NAME, DBUS_PATH, 'ListWindows', null, '(s)'));
 const notifications = (): string[] => inShell('return helper.notifications');
 const exists = (path: string) => GLib.file_test(path, GLib.FileTest.EXISTS);
+const listDir = (path: string): string[] => {
+  const names: string[] = [];
+  const en = Gio.File.new_for_path(path).enumerate_children('standard::name', 0 as any, null);
+  let info: any;
+  while ((info = en.next_file(null)) !== null)
+    names.push(info.get_name());
+  return names;
+};
 const spawn = (...args: string[]) => Gio.Subprocess.new(args, Gio.SubprocessFlags.NONE);
 const exited = (proc: any) => new Promise<void>(resolve => proc.wait_async(null, () => resolve()));
 
@@ -258,6 +266,131 @@ async function testFullScreenScrollNeverCapturesItsControls(): Promise<void> {
   await waitFor('the session folder to be removed', () => !exists(sessionDir));
 }
 
+async function pressKeys(...names: string[]): Promise<void> {
+  for (const pressed of [true, false]) {
+    for (const name of pressed ? names : [...names].reverse()) {
+      inShell(`helper.keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_${name},
+        Clutter.KeyState.${pressed ? 'PRESSED' : 'RELEASED'}); return true`);
+      await sleep(60);
+    }
+  }
+}
+
+async function testWindowPickedWhileSelectingARegion(): Promise<void> {
+  await withClient(async win => {
+    inShell(`helper.region = null; capture().selectRegionInteractive().then(r => (helper.region = r)); return true`);
+    await waitFor('the selector', () => inShell('return Boolean(capture().activeOverlay?.root)'));
+    await pressKeys('Tab');
+    inShell(`const o = capture().activeOverlay;
+      o.selectedWindowIdx = o.windows.findIndex(w => w.id === ${win.id}); return true`);
+    await pressKeys('Return');
+    const region = await waitFor('the region', () => inShell('return helper.region'));
+    const got = JSON.stringify(region);
+    assert(got === JSON.stringify(win.rect), `the window is used as region: ${got}`);
+  });
+}
+
+async function testScrollNeedsTheUiProgram(): Promise<void> {
+  const before = notifications().length;
+  inShell(`const ext = capture();
+    ext.hasUiHelper = () => false;
+    ext.captureScrollInteractive();
+    ext.captureOcrInteractive();
+    const opening = ext.openingOverlay;
+    delete ext.hasUiHelper;
+    helper.opening = opening;
+    return true`);
+  assert(inShell('return helper.opening') === false, 'no selector opens without soleracapture-ui');
+  assert(notifications().length === before, 'the stub notifies nothing');
+}
+
+async function testStitchFailureKeepsTheFrames(): Promise<void> {
+  const frames = `${work}/frames`;
+  GLib.mkdir_with_parents(frames, 0o700);
+  surface.writeToPNG(`${frames}/frame-0001.png`);
+  GLib.file_set_contents(`${work}/a-file`, 'x');
+  const failed = spawn(`${bin}/soleracapture-ui`, '--stitch', frames, '--output', `${work}/a-file/out.png`);
+  await exited(failed);
+  assert(failed.get_exit_status() === 1, 'a failed stitch is an error');
+  assert(exists(`${frames}/frame-0001.png`), 'a failed stitch keeps the frames');
+  await waitFor('the stitch error', () =>
+    notifications().some(n => n.includes('Could not save the scrolling capture') && n.includes(frames)),
+  );
+
+  const saveDir = `${work}/chosen`;
+  inShell(`capture().settings.set_string('save-dir', '${saveDir}'); return true`);
+  await exited(spawn(`${bin}/soleracapture-ui`, '--stitch', frames, '--timeout', '1'));
+  inShell(`capture().settings.reset('save-dir'); return true`);
+  assert(listDir(saveDir).length === 1, 'the scrolling capture goes to the chosen folder');
+  assert(!exists(frames), 'the frames are removed once saved');
+}
+
+async function testEditorAsksBeforeDiscarding(): Promise<void> {
+  // A headless session starts in the overview, which would take the keys
+  inShell('Main.overview.hide(); return true');
+  await waitFor('the overview to hide', () => inShell('return !Main.overview.visible'));
+  const saveDir = `${work}/edited`;
+  inShell(`capture().settings.set_string('save-dir', '${saveDir}'); return true`);
+  const isOpen = () => inShell(`return global.get_window_actors()
+    .some(a => a.meta_window.get_title()?.startsWith('SoleraCapture —'))`);
+  const open = async () => {
+    const temp = `${work}/temp.png`;
+    surface.writeToPNG(temp);
+    spawn(`${bin}/soleracapture-ui`, '--editor', temp, '--temp');
+    await waitFor('the editor', isOpen);
+    await sleep(1000);
+  };
+  const annotate = async () => {
+    await pressKeys('b');
+    inShell(`const r = global.get_window_actors().map(a => a.meta_window)
+        .find(w => w.get_title()?.startsWith('SoleraCapture —')).get_frame_rect();
+      helper.pointer.notify_absolute_motion(GLib.get_monotonic_time(), r.x + r.width / 2, r.y + r.height / 2);
+      return true`);
+    for (const state of ['PRESSED', 'RELEASED']) {
+      // The pointer has to arrive first, or the click lands wherever it was
+      await sleep(150);
+      inShell(`helper.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY,
+        Clutter.ButtonState.${state}); return true`);
+    }
+    await sleep(150);
+  };
+
+  await open();
+  await pressKeys('Escape');
+  await waitFor('an untouched editor to close', () => !isOpen());
+
+  await open();
+  await annotate();
+  await pressKeys('Escape');
+  await sleep(800);
+  assert(isOpen() && exists(`${work}/temp.png`), 'unsaved annotations keep the editor open');
+  await pressKeys('Escape');
+  await sleep(800);
+  assert(isOpen(), 'cancelling goes back to the editor');
+
+  await pressKeys('Control_L', 's');
+  await waitFor('the first save', () => exists(saveDir) && listDir(saveDir).length === 1);
+  await sleep(1100);
+  await annotate();
+  await pressKeys('Control_L', 's');
+  await sleep(800);
+  assert(listDir(saveDir).length === 1, 'saving again updates the same file');
+  // Escape dismisses the toast first; let it expire
+  await sleep(2500);
+  await pressKeys('Escape');
+  await waitFor('a saved editor to close', () => !isOpen());
+
+  await open();
+  await annotate();
+  await pressKeys('Escape');
+  await sleep(800);
+  await pressKeys('Tab');
+  await pressKeys('Return');
+  await waitFor('the discarded editor to close', () => !isOpen());
+  assert(listDir(saveDir).length === 1 && !exists(`${work}/temp.png`), 'discarding saves nothing');
+  inShell(`capture().settings.reset('save-dir'); return true`);
+}
+
 async function testShortcutSwitchInPreferences(): Promise<void> {
   const setSwitch = (on: boolean) =>
     inShell(`capture().settings.set_boolean('replace-gnome-keybindings', ${on}); return true`);
@@ -296,6 +429,9 @@ async function testDisableDropsPendingMenuAction(): Promise<void> {
 }
 
 async function testColorPickDuringHover(): Promise<void> {
+  // Start on the black panel, so that the first color differs from the wallpaper
+  inShell('helper.pointer.notify_absolute_motion(GLib.get_monotonic_time(), 0, 0); return true');
+  await sleep(200);
   inShell(`const ext = capture();
     helper.picked = null;
     ext.pickColorInteractive().then(hex => (helper.picked = hex));
@@ -355,6 +491,10 @@ let failure: unknown = null;
       testSaveErrorIsNotified,
       testRecordings,
       testFullScreenScrollNeverCapturesItsControls,
+      testWindowPickedWhileSelectingARegion,
+      testScrollNeedsTheUiProgram,
+      testStitchFailureKeepsTheFrames,
+      testEditorAsksBeforeDiscarding,
       testShortcutSwitchInPreferences,
       testDisableDropsPendingMenuAction,
       testColorPickDuringHover,

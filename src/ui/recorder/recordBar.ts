@@ -10,15 +10,17 @@ import {
   findPrimaryMonitorIndex,
   formatFilename,
   formatRecordClock,
+  getStagingDir,
   MonitorInfo,
   PIN_WINDOW_PREFIX,
+  pruneStagingDir,
   Rect,
   selectRecordableWindows,
   WindowInfo,
 } from '../../shared/core';
 import { installUiCss, notifySavedFile, sendDesktopNotification } from '../helpers';
 import { _, fmt } from '../../shared/i18n';
-import { recoverInterruptedRecordings } from './finalize';
+import { recoverInterruptedAnimations, recoverInterruptedRecordings } from './finalize';
 import { listMicrophones, MicDevice, RecordFormat, RecordOptions, ScreenRecorder } from './engine';
 
 export interface RecordBarOptions {
@@ -205,6 +207,8 @@ async function recoverAndNotify(outputPath: string): Promise<void> {
   const recovered = [];
   for (const dir of dirs)
     recovered.push(...(await recoverInterruptedRecordings(dir)));
+  const stagingDir = getStagingDir();
+  recovered.push(...recoverInterruptedAnimations(stagingDir, getRecordingsDir()));
 
   for (const { path, remuxed } of recovered) {
     const template = remuxed
@@ -217,6 +221,7 @@ async function recoverAndNotify(outputPath: string): Promise<void> {
       'camera-video-symbolic',
     );
   }
+  pruneStagingDir(stagingDir);
 }
 
 export function runRecordBarApp(opts: RecordBarOptions): number {
@@ -649,7 +654,6 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
         micAudio: micAudio && micChoices.length > 0,
         micDevice: selectedMicDevice,
         outputPath: outPath,
-        durationSec: opts.durationSec,
         onExternalStop: () => finishRecording(false),
         onStatus: msg => {
           statusLabel.set_label(msg);

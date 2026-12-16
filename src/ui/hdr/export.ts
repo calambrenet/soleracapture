@@ -16,23 +16,15 @@ export function hasHeifEncoder(): boolean {
 }
 
 /**
- * Exports a rendered SDR PNG into PNG, HEIC (SDR), or AVIF (SDR) via libheif's heif-enc.
+ * Exports a rendered SDR PNG into HEIC (SDR) or AVIF (SDR) via libheif's heif-enc.
  * Preserves accurate sRGB colorimetry instead of mis-tagging 8-bit sRGB pixels as HDR BT.2020 PQ.
  */
-export function convertExportColorMode(sourcePng: string, destPath: string, mode: ExportColorMode): string {
+export function convertExportColorMode(
+  sourcePng: string,
+  destPath: string,
+  mode: Exclude<ExportColorMode, 'sdr-png'>,
+): string {
   const finalPath = replaceExtension(destPath, mode);
-  if (mode === 'sdr-png') {
-    if (sourcePng !== finalPath) {
-      Gio.File.new_for_path(sourcePng).copy(
-        Gio.File.new_for_path(finalPath),
-        Gio.FileCopyFlags.OVERWRITE,
-        null,
-        null,
-      );
-    }
-    return finalPath;
-  }
-
   const heifEnc = GLib.find_program_in_path('heif-enc');
   if (!heifEnc)
     throw new Error(_('libheif (heif-enc) is required to export HEIC / AVIF'));

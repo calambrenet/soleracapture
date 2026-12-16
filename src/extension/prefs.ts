@@ -1,44 +1,11 @@
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
-import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
-import { toggleSuggestedShortcut } from '../shared/core';
+import { clearOcrCache, errorMessage, findTesseract, toggleSuggestedShortcut } from '../shared/core';
 import { loadOcrApiKey, storeOcrApiKeySecret } from '../shared/secrets';
 import { _, N_, fmt } from '../shared/i18n';
-
-function detectTesseract(): string | null {
-  const inPath = GLib.find_program_in_path('tesseract');
-  if (inPath)
-    return inPath;
-  const brewPath = '/home/linuxbrew/.linuxbrew/bin/tesseract';
-  if (GLib.file_test(brewPath, GLib.FileTest.IS_EXECUTABLE))
-    return brewPath;
-  return null;
-}
-
-function clearLocalOcrCache(): number {
-  try {
-    const dir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'soleracapture', 'ocr']);
-    const folder = Gio.File.new_for_path(dir);
-    if (!folder.query_exists(null))
-      return 0;
-    let removed = 0;
-    const en = folder.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
-    let info: any;
-    while ((info = en.next_file(null)) !== null) {
-      if (info.get_name().endsWith('.json')) {
-        folder.get_child(info.get_name()).delete(null);
-        removed++;
-      }
-    }
-    en.close(null);
-    return removed;
-  } catch {
-    return 0;
-  }
-}
 
 const OCR_BACKENDS: Array<{ id: string; label: string }> = [
   { id: 'tesseract', label: 'Tesseract (local offline)' },
@@ -205,7 +172,7 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
       description: _('Offline Tesseract by default, or an OpenAI Vision compatible HTTP endpoint.'),
     });
 
-    const tesseractPath = detectTesseract();
+    const tesseractPath = findTesseract();
     const ocrStatusRow = new Adw.ActionRow({
       title: tesseractPath ? _('Local Tesseract available') : _('Local Tesseract is not installed'),
       subtitle: tesseractPath
@@ -273,8 +240,12 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
       valign: Gtk.Align.CENTER,
     });
     clearCacheBtn.connect('clicked', () => {
-      const removed = clearLocalOcrCache();
-      clearCacheRow.set_subtitle(fmt(_('Cache cleared ({count} files deleted).'), { count: removed }));
+      try {
+        const removed = clearOcrCache();
+        clearCacheRow.set_subtitle(fmt(_('Cache cleared ({count} files deleted).'), { count: removed }));
+      } catch (err) {
+        clearCacheRow.set_subtitle(errorMessage(err));
+      }
     });
     clearCacheRow.add_suffix(clearCacheBtn);
     ocrGroup.add(clearCacheRow);

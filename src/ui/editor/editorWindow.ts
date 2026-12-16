@@ -5,14 +5,15 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import {
   createShmTempPath,
+  errorMessage,
   normalizeRect,
   Rect,
-  resolveSavePath,
   rgbToHex,
 } from '../../shared/core';
 import { _, N_, fmt } from '../../shared/i18n';
 import {
   copyTextureToClipboard,
+  defaultSavePath,
   deleteFileQuietly,
   installUiCss,
   notifySavedFile,
@@ -591,55 +592,64 @@ export function runEditorApp(opts: EditorOptions): number {
       return exportAnnotatedPng(baseSurface, history.current, tmp, wmSurface);
     };
 
-    const doCopy = () => {
+    const showError = (err: unknown) => notifyToast(`Error: ${errorMessage(err)}`);
+    const withErrorToast = (action: () => void) => () => {
+      try {
+        action();
+      } catch (err) {
+        showError(err);
+      }
+    };
+
+    // Last state the user saved or copied; closing with a different one asks first
+    let keptState = history.current;
+
+    const doCopy = withErrorToast(() => {
       const tmp = renderToTempPng();
       try {
         copyTextureToClipboard(Gdk.Texture.new_from_filename(tmp));
+        keptState = history.current;
         notifyToast(_('Edited image copied to the clipboard'));
       } finally {
         deleteFileQuietly(tmp);
       }
-    };
+    });
 
+    // Chosen once for temporary captures, so that saving again updates the same file
+    let saveTarget = opts.isTemp ? '' : opts.imagePath;
     const doSave = () => {
-      const baseTarget = opts.isTemp
-        ? resolveSavePath(
-            '',
-            'SoleraCapture_%Y-%m-%d_%H-%M-%S.png',
-            GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir(),
-          )
-        : opts.imagePath;
-
+      saveTarget ||= defaultSavePath();
       try {
-        let savedPath = baseTarget;
+        let savedPath = saveTarget;
         if (exportMode === 'sdr-png') {
-          exportAnnotatedPng(baseSurface, history.current, baseTarget, wmSurface);
+          exportAnnotatedPng(baseSurface, history.current, saveTarget, wmSurface);
         } else {
           const tmpPng = renderToTempPng();
           try {
-            savedPath = convertExportColorMode(tmpPng, replaceExtension(baseTarget, exportMode), exportMode);
+            savedPath = convertExportColorMode(tmpPng, replaceExtension(saveTarget, exportMode), exportMode);
           } finally {
             deleteFileQuietly(tmpPng);
           }
         }
+        keptState = history.current;
         const base = GLib.path_get_basename(savedPath);
         notifyToast(fmt(_('Saved: {file}'), { file: base }));
         notifySavedFile('SoleraCapture', fmt(_('Image saved: {file}'), { file: base }), savedPath);
       } catch (err) {
-        notifyToast(`Error: ${err instanceof Error ? err.message : String(err)}`);
+        showError(err);
       }
     };
 
-    const doPin = () => {
+    const doPin = withErrorToast(() => {
       const tmp = renderToTempPng();
       spawnUi(['--pin', tmp, '--temp']);
       notifyToast(_('Pinned to screen'));
-    };
+    });
 
-    const doOcr = () => {
+    const doOcr = withErrorToast(() => {
       const tmp = renderToTempPng();
       spawnUi(['--ocr', tmp, '--temp']);
-    };
+    });
 
     undoBtn.connect('clicked', () => {
       history.undo();
@@ -733,7 +743,28 @@ export function runEditorApp(opts: EditorOptions): number {
     toastOverlay.set_child(toolbarView);
     win.set_content(toastOverlay);
 
+    let discardChanges = false;
+    const confirmDiscard = () => {
+      const dialog = new Adw.AlertDialog({
+        heading: _('Discard the changes?'),
+        body: _('The annotations have not been saved or copied.'),
+        close_response: 'cancel',
+      });
+      dialog.add_response('cancel', _('Cancel'));
+      dialog.add_response('discard', _('Discard'));
+      dialog.set_response_appearance('discard', Adw.ResponseAppearance.DESTRUCTIVE);
+      dialog.connect('response::discard', () => {
+        discardChanges = true;
+        win.close();
+      });
+      dialog.present(win);
+    };
+
     win.connect('close-request', () => {
+      if (history.current !== keptState && !discardChanges) {
+        confirmDiscard();
+        return true;
+      }
       if (opts.isTemp)
         deleteFileQuietly(opts.imagePath);
       return false;

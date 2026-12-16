@@ -2,9 +2,9 @@ import Cairo from 'cairo';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as system from 'system';
-import { createShmTempPath, DBUS_NAME, DBUS_PATH } from '../shared/core';
+import { clearOcrCache, createShmTempPath, DBUS_NAME, DBUS_PATH } from '../shared/core';
 import { _, bindUiTranslations, fmt, N_ } from '../shared/i18n';
-import { clearOcrCache, getOcrCacheStats, runOcr } from '../ui/ocr/engine';
+import { getOcrCacheStats, runOcrAsync } from '../ui/ocr/engine';
 
 const USAGE = N_(`Usage: soleracapture-ocr <command|image.png> [options]
   <image.png>           Extract text from an image (--json for boxes and latency)
@@ -46,7 +46,7 @@ function captureRegionTemp(): string {
   return res.deepUnpack()[0] as string;
 }
 
-function main(): void {
+async function main(): Promise<void> {
   bindUiTranslations();
   const args = ARGV.slice();
   if (args.length === 0 || args.includes('-h') || args.includes('--help')) {
@@ -73,7 +73,7 @@ function main(): void {
     const customImg = args[1] && !args[1].startsWith('-') ? args[1] : null;
     const target = customImg ?? createProbeSamplePng();
     try {
-      const res = runOcr(target, { useCache: false });
+      const res = await runOcrAsync(target, { useCache: false });
       print(JSON.stringify({
         engine: res.engine,
         latencyMs: res.latencyMs,
@@ -98,7 +98,7 @@ function main(): void {
     system.exit(1);
 
   try {
-    const res = runOcr(target);
+    const res = await runOcrAsync(target);
     if (asJson)
       print(JSON.stringify(res, null, 2));
     else
@@ -113,7 +113,7 @@ function main(): void {
 }
 
 try {
-  main();
+  await main();
 } catch (err) {
   printerr(`soleracapture-ocr: ${err instanceof Error ? err.message : String(err)}`);
   system.exit(1);

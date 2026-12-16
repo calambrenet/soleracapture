@@ -18,6 +18,9 @@ disable-user-extensions=false
 welcome-dialog-last-shown-version='99'
 KEYS
 
+# Its barrier holds the virtual pointer, which starts at that very corner
+dconf write /org/gnome/desktop/interface/enable-hot-corners false
+
 pipewire > "$WORK/pipewire.log" 2>&1 &
 PIPEWIRE=$!
 sleep 0.5

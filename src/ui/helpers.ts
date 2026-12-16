@@ -2,7 +2,8 @@ import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
-import { DBUS_NAME, DBUS_PATH, resolveUiBinary } from '../shared/core';
+import { DBUS_NAME, DBUS_PATH, resolveSavePath, resolveUiBinary } from '../shared/core';
+import { openSettings } from '../shared/settings';
 
 const UI_CSS = `
 window.soleracapture-card {
@@ -80,6 +81,16 @@ export function attachFileDragSource(widget: any, imagePath: string, texture: an
 
 export function spawnUi(args: string[]): void {
   Gio.Subprocess.new([resolveUiBinary(), ...args], Gio.SubprocessFlags.NONE);
+}
+
+/** Free path in the folder chosen in Preferences. The template defaults to the one chosen there too. */
+export function defaultSavePath(template?: string): string {
+  const settings = openSettings();
+  return resolveSavePath(
+    settings?.get_string('save-dir') ?? '',
+    template ?? settings?.get_string('filename-template') ?? '',
+    GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir(),
+  );
 }
 
 export function deleteFileQuietly(path: string): void {

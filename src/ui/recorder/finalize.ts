@@ -1,10 +1,12 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import { ensureUniquePath } from '../../shared/core';
+import { ensureUniquePath, formatFilename } from '../../shared/core';
 import { _, fmt } from '../../shared/i18n';
 
 // "<output>.<pid>.part.mkv": the pid tells a live recording from an interrupted one
 const STAGING_PATTERN = /^(.+)\.(\d+)\.part\.mkv$/;
+// "recording-<start ms>.<pid>.mkv": source of a GIF, WebP or APNG. Older versions left the pid out
+const ANIMATION_PATTERN = /^recording-(\d+)(?:\.(\d+))?\.mkv$/;
 
 export interface RecoveredRecording {
   path: string;
@@ -46,9 +48,15 @@ export function runSubprocessAsync(args: string[]): Promise<{ ok: boolean; stder
   });
 }
 
+const ownPid = (): number => new Gio.Credentials().get_unix_pid();
+
+export function getAnimationStagingName(startMs: number = Date.now(), pid: number = ownPid()): string {
+  return `recording-${startMs}.${pid}.mkv`;
+}
+
 export function getStagingMkvPath(
   outputPath: string,
-  pid: number = new Gio.Credentials().get_unix_pid(),
+  pid: number = ownPid(),
 ): string {
   return `${outputPath}.${pid}.part.mkv`;
 }
@@ -104,24 +112,57 @@ function isRecorderAlive(pid: number): boolean {
   }
 }
 
+function listNames(dirPath: string): string[] {
+  const dir = Gio.File.new_for_path(dirPath);
+  if (!dir.query_exists(null))
+    return [];
+  const names: string[] = [];
+  const en = dir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+  let info: any;
+  while ((info = en.next_file(null)) !== null)
+    names.push(info.get_name());
+  en.close(null);
+  return names;
+}
+
+/** Moves the video of animations that were never exported to a folder the user can see. */
+export function recoverInterruptedAnimations(
+  stagingDir: string,
+  targetDir: string,
+  isAlive: (pid: number) => boolean = isRecorderAlive,
+): RecoveredRecording[] {
+  const recovered: RecoveredRecording[] = [];
+  for (const name of listNames(stagingDir)) {
+    const match = ANIMATION_PATTERN.exec(name);
+    if (!match || (match[2] && isAlive(Number(match[2]))))
+      continue;
+    const path = GLib.build_filenamev([stagingDir, name]);
+    if (getFileSize(path) === 0) {
+      deleteIfExists(path);
+      continue;
+    }
+    const base = formatFilename('SoleraRecord_%Y-%m-%d_%H-%M-%S', new Date(Number(match[1]))).replace(/\.png$/, '.mkv');
+    GLib.mkdir_with_parents(targetDir, 0o755);
+    const target = ensureUniquePath(GLib.build_filenamev([targetDir, base]));
+    try {
+      Gio.File.new_for_path(path).move(Gio.File.new_for_path(target), Gio.FileCopyFlags.NONE, null, null);
+    } catch {
+      // Another recorder got it first, or it does not fit: it stays where it was
+      continue;
+    }
+    recovered.push({ path: target, remuxed: false });
+  }
+  return recovered;
+}
+
 /** Finishes recordings whose process died (logout, crash, power loss) before the remux. */
 export async function recoverInterruptedRecordings(
   dirPath: string,
   isAlive: (pid: number) => boolean = isRecorderAlive,
 ): Promise<RecoveredRecording[]> {
-  const dir = Gio.File.new_for_path(dirPath);
-  if (!dir.query_exists(null))
-    return [];
-
-  const staged: string[] = [];
-  const en = dir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
-  let info: any;
-  while ((info = en.next_file(null)) !== null)
-    staged.push(GLib.build_filenamev([dirPath, info.get_name()]));
-  en.close(null);
-
   const recovered: RecoveredRecording[] = [];
-  for (const path of staged) {
+  for (const name of listNames(dirPath)) {
+    const path = GLib.build_filenamev([dirPath, name]);
     const parsed = parseStagingMkvPath(path);
     if (!parsed || isAlive(parsed.pid))
       continue;

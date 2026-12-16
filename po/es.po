@@ -435,7 +435,8 @@ msgstr "Sustituye los atajos de captura de GNOME. Se restauran al desactivarlo."
 msgid "Finish"
 msgstr "Finalizar"
 
-#: src/extension/scrollCapture.ts src/ui/recorder/recordBar.ts
+#: src/extension/scrollCapture.ts src/ui/editor/editorWindow.ts
+#: src/ui/recorder/recordBar.ts
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -631,6 +632,18 @@ msgstr "Imagen guardada: {file}"
 msgid "Pinned to screen"
 msgstr "Fijado en pantalla (Pin)"
 
+#: src/ui/editor/editorWindow.ts
+msgid "Discard the changes?"
+msgstr "¿Descartar los cambios?"
+
+#: src/ui/editor/editorWindow.ts
+msgid "The annotations have not been saved or copied."
+msgstr "Las anotaciones no se han guardado ni copiado."
+
+#: src/ui/editor/editorWindow.ts
+msgid "Discard"
+msgstr "Descartar"
+
 #: src/ui/editor/render.ts
 msgid "Activate Solera Linux"
 msgstr "Activar Solera Linux"
@@ -676,6 +689,14 @@ msgid "No frames were captured to stitch"
 msgstr "No se capturaron fotogramas para unir"
 
 #: src/ui/main.ts
+msgid "Could not save the scrolling capture"
+msgstr "No se pudo guardar la captura con scroll"
+
+#: src/ui/main.ts
+msgid "{error} (frames kept for one day at {path})"
+msgstr "{error} (los fotogramas se conservan un día en {path})"
+
+#: src/ui/main.ts
 msgid "Scrolling capture saved ({file}) · {count} fast jumps could not be aligned"
 msgstr "Captura con scroll guardada ({file}) · No se pudieron alinear {count} saltos rápidos"
 
@@ -683,13 +704,9 @@ msgstr "Captura con scroll guardada ({file}) · No se pudieron alinear {count} s
 msgid "Scrolling capture saved: {file}"
 msgstr "Captura con scroll guardada: {file}"
 
-#: src/ui/ocr/engine.ts
-msgid "Tesseract is not installed (install \"tesseract\" or set up an OCR API in Preferences)"
-msgstr "Tesseract no está instalado (instala \"tesseract\" con brew o configura una API OCR en Preferencias)"
-
-#: src/ui/ocr/engine.ts
-msgid "Tesseract failed: {details}"
-msgstr "Tesseract falló: {details}"
+#: src/ui/main.ts
+msgid "The end is missing: the image reached its maximum height"
+msgstr "Falta el final: la imagen alcanzó su altura máxima"
 
 #: src/ui/ocr/engine.ts
 msgid "Set the OCR API URL in SoleraCapture Preferences to use OCR through an API"
@@ -698,6 +715,14 @@ msgstr "Configura \"ocr-api-url\" en Preferencias de SoleraCapture para usar OCR
 #: src/ui/ocr/engine.ts
 msgid "The OCR API returned HTTP {status}: {details}"
 msgstr "La API de OCR devolvió HTTP {status}: {details}"
+
+#: src/ui/ocr/engine.ts
+msgid "Tesseract is not installed (install \"tesseract\" or set up an OCR API in Preferences)"
+msgstr "Tesseract no está instalado (instala \"tesseract\" con brew o configura una API OCR en Preferencias)"
+
+#: src/ui/ocr/engine.ts
+msgid "Tesseract failed: {details}"
+msgstr "Tesseract falló: {details}"
 
 #: src/ui/ocr/liveText.ts src/ui/ocr/ocrWindow.ts
 msgid "Copied: {text}"
@@ -994,4 +1019,3 @@ msgstr "Mover captura a la papelera"
 #: src/ui/thumbnail.ts
 msgid "Close (Esc)"
 msgstr "Cerrar (Esc)"
-

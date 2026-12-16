@@ -1,9 +1,10 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Soup from 'gi://Soup?version=3.0';
-import { atomicWriteBytes } from '../../shared/core';
+import { atomicWriteBytes, findTesseract, getOcrCacheDir } from '../../shared/core';
 import { _, fmt } from '../../shared/i18n';
 import { loadOcrApiKey } from '../../shared/secrets';
+import { openSettings } from '../../shared/settings';
 
 export type OcrBackend = 'tesseract' | 'http';
 
@@ -33,52 +34,32 @@ export interface OcrResult {
   cached: boolean;
 }
 
-export function getOcrCacheDir(): string {
-  return GLib.build_filenamev([GLib.get_user_cache_dir(), 'soleracapture', 'ocr']);
-}
+const DEFAULT_LANGS = 'spa+eng';
+const DEFAULT_MODEL = 'gpt-4o-mini';
 
-export function loadOcrConfig(): OcrConfig {
-  const defaults: OcrConfig = {
-    backend: 'tesseract',
-    langs: 'spa+eng',
-    apiUrl: '',
-    apiKey: '',
-    apiModel: 'gpt-4o-mini',
-    useCache: true,
-  };
-
-  try {
-    const schemaDir = GLib.build_filenamev([
-      GLib.get_home_dir(),
-      '.local',
-      'share',
-      'gnome-shell',
-      'extensions',
-      'soleracapture@soleralinux.org',
-      'schemas',
-    ]);
-    const src = GLib.file_test(schemaDir, GLib.FileTest.IS_DIR)
-      ? Gio.SettingsSchemaSource.new_from_directory(schemaDir, Gio.SettingsSchemaSource.get_default(), false)
-      : Gio.SettingsSchemaSource.get_default();
-    const schema = src?.lookup('org.gnome.shell.extensions.soleracapture', true);
-    if (!schema)
-      return defaults;
-
-    const settings = new Gio.Settings({ settings_schema: schema });
-    const backend = settings.get_string('ocr-backend') === 'http' ? 'http' : 'tesseract';
-    // Looking up the key may prompt to unlock the keyring, so leave it alone for local OCR
-    const apiKey = backend === 'http' ? loadOcrApiKey(settings) : '';
+function loadOcrConfig(): OcrConfig {
+  const settings = openSettings();
+  if (!settings) {
     return {
-      backend,
-      langs: settings.get_string('ocr-langs') || defaults.langs,
-      apiUrl: settings.get_string('ocr-api-url') || '',
-      apiKey,
-      apiModel: settings.get_string('ocr-api-model') || defaults.apiModel,
-      useCache: settings.get_boolean('ocr-cache-enabled'),
+      backend: 'tesseract',
+      langs: DEFAULT_LANGS,
+      apiUrl: '',
+      apiKey: '',
+      apiModel: DEFAULT_MODEL,
+      useCache: true,
     };
-  } catch {
-    return defaults;
   }
+
+  const backend = settings.get_string('ocr-backend') === 'http' ? 'http' : 'tesseract';
+  return {
+    backend,
+    langs: settings.get_string('ocr-langs') || DEFAULT_LANGS,
+    apiUrl: settings.get_string('ocr-api-url'),
+    // Looking up the key may prompt to unlock the keyring, so leave it alone for local OCR
+    apiKey: backend === 'http' ? loadOcrApiKey(settings) : '',
+    apiModel: settings.get_string('ocr-api-model') || DEFAULT_MODEL,
+    useCache: settings.get_boolean('ocr-cache-enabled'),
+  };
 }
 
 export function parseTesseractTsv(tsv: string): { text: string; words: OcrWord[] } {
@@ -118,38 +99,6 @@ export function parseTesseractTsv(tsv: string): { text: string; words: OcrWord[]
   return { text: joined, words };
 }
 
-function findTesseract(): string | null {
-  const inPath = GLib.find_program_in_path('tesseract');
-  if (inPath)
-    return inPath;
-  const brewPath = '/home/linuxbrew/.linuxbrew/bin/tesseract';
-  if (GLib.file_test(brewPath, GLib.FileTest.IS_EXECUTABLE))
-    return brewPath;
-  return null;
-}
-
-function runTesseract(
-  imagePath: string,
-  langs: string,
-): { text: string; words: OcrWord[]; usedLangs: string } {
-  const bin = findTesseract();
-  if (!bin)
-    throw new Error(_('Tesseract is not installed (install "tesseract" or set up an OCR API in Preferences)'));
-
-  const proc = Gio.Subprocess.new(
-    [bin, imagePath, 'stdout', '-l', langs, '--psm', '3', 'tsv'],
-    Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE,
-  );
-  const [, stdout, stderr] = proc.communicate_utf8(null, null);
-  if (!proc.get_successful()) {
-    // Fallback to English if requested language pack (e.g. spa) is missing
-    if (langs !== 'eng')
-      return runTesseract(imagePath, 'eng');
-    throw new Error(fmt(_('Tesseract failed: {details}'), { details: (stderr || '').trim() }));
-  }
-  return { ...parseTesseractTsv(stdout || ''), usedLangs: langs };
-}
-
 const MAX_OCR_CACHE_ENTRIES = 200;
 
 function buildHttpOcrRequest(imagePath: string, cfg: OcrConfig): { session: any; msg: any } {
@@ -167,7 +116,7 @@ function buildHttpOcrRequest(imagePath: string, cfg: OcrConfig): { session: any;
     msg.get_request_headers().append('Authorization', `Bearer ${cfg.apiKey.trim()}`);
 
   const payload = JSON.stringify({
-    model: cfg.apiModel || 'gpt-4o-mini',
+    model: cfg.apiModel,
     messages: [
       {
         role: 'user',
@@ -184,7 +133,7 @@ function buildHttpOcrRequest(imagePath: string, cfg: OcrConfig): { session: any;
   return { session, msg };
 }
 
-function parseHttpOcrResponse(status: number, body: string): { text: string; words: OcrWord[] } {
+export function parseHttpOcrResponse(status: number, body: string): { text: string; words: OcrWord[] } {
   if (status < 200 || status >= 300)
     throw new Error(fmt(_('The OCR API returned HTTP {status}: {details}'), { status, details: body.slice(0, 180) }));
 
@@ -196,12 +145,6 @@ function parseHttpOcrResponse(status: number, body: string): { text: string; wor
       : String(data.choices?.[0]?.message?.content ?? '').trim();
   const words: OcrWord[] = Array.isArray(data.words) ? data.words : [];
   return { text, words };
-}
-
-function runHttpOcr(imagePath: string, cfg: OcrConfig): { text: string; words: OcrWord[] } {
-  const { session, msg } = buildHttpOcrRequest(imagePath, cfg);
-  const resBytes = session.send_and_read(msg, null);
-  return parseHttpOcrResponse(msg.get_status(), new TextDecoder().decode(resBytes.toArray()));
 }
 
 function runHttpOcrAsync(imagePath: string, cfg: OcrConfig): Promise<{ text: string; words: OcrWord[] }> {
@@ -284,44 +227,6 @@ function writeOcrCache(cachePath: string, result: OcrResult): void {
   } catch {}
 }
 
-export function runOcr(imagePath: string, config?: Partial<OcrConfig>): OcrResult {
-  const cfg: OcrConfig = { ...loadOcrConfig(), ...config };
-  const startUs = GLib.get_monotonic_time();
-  const cachePath = GLib.build_filenamev([getOcrCacheDir(), `${computeCacheKey(imagePath, cfg)}.json`]);
-
-  if (cfg.useCache) {
-    const cached = readOcrCache(cachePath, startUs);
-    if (cached)
-      return cached;
-  }
-
-  const out =
-    cfg.backend === 'http'
-      ? { ...runHttpOcr(imagePath, cfg), usedLangs: cfg.langs }
-      : runTesseract(imagePath, cfg.langs);
-  const result: OcrResult = {
-    text: out.text,
-    words: out.words,
-    engine: cfg.backend,
-    latencyMs: Math.round((GLib.get_monotonic_time() - startUs) / 1000),
-    cached: false,
-  };
-
-  // Never cache a fallback language (e.g. eng) under the originally requested language key (e.g. spa+eng)
-  if (cfg.useCache) {
-    const actualCachePath =
-      out.usedLangs === cfg.langs
-        ? cachePath
-        : GLib.build_filenamev([
-            getOcrCacheDir(),
-            `${computeCacheKey(imagePath, { ...cfg, langs: out.usedLangs })}.json`,
-          ]);
-    writeOcrCache(actualCachePath, result);
-  }
-
-  return result;
-}
-
 export function selectWordsInRect(
   words: OcrWord[],
   x1: number,
@@ -374,6 +279,7 @@ export function runOcrAsync(imagePath: string, config?: Partial<OcrConfig>): Pro
       return Promise.resolve(cached);
   }
 
+  // Never cache a fallback language (e.g. eng) under the originally requested language key (e.g. spa+eng)
   const finish = (out: { text: string; words: OcrWord[] }, usedLangs: string): OcrResult => {
     const result: OcrResult = {
       text: out.text,
@@ -413,6 +319,7 @@ export function runOcrAsync(imagePath: string, config?: Partial<OcrConfig>): Pro
         try {
           const [, stdout, stderr] = proc.communicate_utf8_finish(res);
           if (!proc.get_successful()) {
+            // Fallback to English if requested language pack (e.g. spa) is missing
             if (langs !== 'eng') {
               execTesseractAsync('eng').then(resolve, reject);
               return;
@@ -448,23 +355,4 @@ export function getOcrCacheStats(): { dir: string; count: number; totalBytes: nu
   }
   enumerator.close(null);
   return { dir, count, totalBytes };
-}
-
-export function clearOcrCache(): number {
-  const dir = getOcrCacheDir();
-  const folder = Gio.File.new_for_path(dir);
-  if (!folder.query_exists(null))
-    return 0;
-
-  let removed = 0;
-  const enumerator = folder.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
-  let info: any;
-  while ((info = enumerator.next_file(null)) !== null) {
-    if (info.get_name().endsWith('.json')) {
-      folder.get_child(info.get_name()).delete(null);
-      removed++;
-    }
-  }
-  enumerator.close(null);
-  return removed;
 }

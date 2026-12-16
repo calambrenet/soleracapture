@@ -1,9 +1,9 @@
 import GLib from 'gi://GLib';
 import * as system from 'system';
-import { removeDirRecursive, resolveSavePath } from '../shared/core';
+import { errorMessage, getStagingDir, pruneStagingDir, removeDirRecursive } from '../shared/core';
 import { _, bindUiTranslations, fmt, N_ } from '../shared/i18n';
 import { runEditorApp } from './editor/editorWindow';
-import { notifySavedFile } from './helpers';
+import { defaultSavePath, notifySavedFile, sendDesktopNotification } from './helpers';
 import { runOcrApp } from './ocr/ocrWindow';
 import { runPinApp } from './pin';
 import { RecordFormat } from './recorder/engine';
@@ -144,24 +144,38 @@ function main(): number {
     const frames = listSortedFrames(targetPath);
     if (frames.length === 0) {
       removeDirRecursive(targetPath);
-      throw new Error(_('No frames were captured to stitch'));
+      const reason = _('No frames were captured to stitch');
+      sendDesktopNotification(_('Could not save the scrolling capture'), reason, 'dialog-error-symbolic');
+      throw new Error(reason);
     }
-    const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir();
-    const out = outputPath || resolveSavePath('', 'SoleraScroll_%Y-%m-%d_%H-%M-%S.png', pictures);
-    let stitchResult: { skippedJumps: number } = { skippedJumps: 0 };
+    const out = outputPath || defaultSavePath();
+    let stitchResult: { skippedJumps: number; cropped: boolean };
     try {
       stitchResult = stitchFramesToPng(frames, out);
-    } finally {
-      removeDirRecursive(targetPath);
+    } catch (err) {
+      sendDesktopNotification(
+        _('Could not save the scrolling capture'),
+        fmt(_('{error} (frames kept for one day at {path})'), { error: errorMessage(err), path: targetPath }),
+        'dialog-error-symbolic',
+      );
+      throw err;
+    }
+    removeDirRecursive(targetPath);
+    try {
+      pruneStagingDir(getStagingDir());
+    } catch (err) {
+      printerr(`SoleraCapture prune: ${errorMessage(err)}`);
     }
     const base = GLib.path_get_basename(out);
-    const body =
+    let body =
       stitchResult.skippedJumps > 0
         ? fmt(_('Scrolling capture saved ({file}) · {count} fast jumps could not be aligned'), {
             file: base,
             count: stitchResult.skippedJumps,
           })
         : fmt(_('Scrolling capture saved: {file}'), { file: base });
+    if (stitchResult.cropped)
+      body += `\n${_('The end is missing: the image reached its maximum height')}`;
     notifySavedFile('SoleraCapture', body, out);
     return runThumbnailApp({ imagePath: out, timeoutSec, isTemp: false });
   }
@@ -172,6 +186,6 @@ function main(): number {
 try {
   system.exit(main());
 } catch (err) {
-  printerr(`soleracapture-ui: ${err instanceof Error ? err.message : String(err)}`);
+  printerr(`soleracapture-ui: ${errorMessage(err)}`);
   system.exit(1);
 }

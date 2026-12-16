@@ -23,6 +23,7 @@ jobs:
             gettext \
             cairo \
             gdk-pixbuf2 \
+            gtk4 \
             gstreamer \
             gst-plugins-base \
             gst-plugins-good \

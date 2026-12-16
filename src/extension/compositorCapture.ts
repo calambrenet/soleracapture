@@ -8,6 +8,8 @@ import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {
   atomicWriteBytesAsync,
   createShmTempPath,
+  ensureUniquePathAsync,
+  errorMessage,
   expandHomeDir,
   MonitorInfo,
   Rect,
@@ -264,11 +266,6 @@ export async function pickColorExactAt(
   return pickColorAt(x, y);
 }
 
-export function errorMessage(err: unknown): string {
-  // GLib errors are not instances of Error
-  return String((err as any)?.message ?? err);
-}
-
 export function copyTextToClipboard(text: string): void {
   St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
 }
@@ -346,8 +343,10 @@ export async function deliverCapture(pngBytes: any, settings: any, tempFile: boo
         settings.get_string('save-dir'),
         settings.get_string('filename-template'),
         pictures,
+        new Date(),
+        false,
       );
-      savedPath = await atomicWriteBytesAsync(target, pngBytes);
+      savedPath = await atomicWriteBytesAsync(await ensureUniquePathAsync(target), pngBytes);
     } catch (err) {
       // Keep going: the capture can still reach the clipboard and the thumbnail
       logError(err, 'SoleraCapture: could not save the capture');

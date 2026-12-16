@@ -2,7 +2,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
-import { Rect, removeDirRecursive, resolveSavePath, resolveUiBinary } from '../shared/core';
+import { errorMessage, normalizeRect, Rect, removeDirRecursive, resolveUiBinary } from '../shared/core';
 import { _, fmt } from '../shared/i18n';
 import {
   captureDirectScreen,
@@ -12,7 +12,7 @@ import {
   copyTextToClipboard,
   deliverCapture,
   destroyNotificationSource,
-  errorMessage,
+  FrozenStage,
   getEffectiveSaveDir,
   listCaptureMonitors,
   listCaptureWindows,
@@ -24,7 +24,7 @@ import { KeybindingManager } from './keybindings';
 import { PanelIndicator } from './panelIndicator';
 import { PinWindowTracker } from './pinWindowTracker';
 import { ScrollCaptureSession } from './scrollCapture';
-import { OverlayMode, SelectionOverlay } from './selectionOverlay';
+import { OverlayMode, OverlayResult, SelectionOverlay } from './selectionOverlay';
 
 export default class SoleraCaptureExtension extends Extension implements CaptureServiceBackend {
   private settings: any = null;
@@ -179,23 +179,16 @@ export default class SoleraCaptureExtension extends Extension implements Capture
     }
   }
 
+  /** Returns the chosen region, or the visible part of the window picked after pressing Tab. */
   async selectRegionInteractive(): Promise<Rect | null> {
-    if (!this.enabled || this.openingOverlay || this.activeOverlay || this.activeScroll)
+    const result = (await this.openOverlay('region'))?.result;
+    if (result?.kind === 'region')
+      return result.rect;
+    if (result?.kind !== 'window')
       return null;
-    this.openingOverlay = true;
-    try {
-      const frozen = await captureFrozenStage();
-      if (!this.enabled)
-        return null;
-      const overlay = new SelectionOverlay('region', frozen, listCaptureWindows(true), listCaptureMonitors());
-      this.activeOverlay = overlay;
-      const res = await overlay.open();
-      return res.kind === 'region' ? res.rect : null;
-    } finally {
-      this.openingOverlay = false;
-      this.activeOverlay?.close();
-      this.activeOverlay = null;
-    }
+    const { x, y, width, height } = result.entry.rect;
+    const visible = normalizeRect(x, y, x + width, y + height, global.stage.width, global.stage.height);
+    return visible.width > 0 && visible.height > 0 ? visible : null;
   }
 
   async recordRegionInteractive(): Promise<void> {
@@ -221,6 +214,8 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   }
 
   async captureOcrInteractive(): Promise<void> {
+    if (!this.hasUiHelper())
+      return;
     const tmpPath = await this.runOverlay('region', true);
     if (!tmpPath)
       return;
@@ -228,45 +223,23 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   }
 
   async captureScrollInteractive(): Promise<void> {
-    if (!this.enabled || this.openingOverlay || this.activeOverlay || this.activeScroll)
+    if (!this.hasUiHelper())
       return;
-
-    this.openingOverlay = true;
-    let res: any = null;
-    try {
-      const frozen = await captureFrozenStage();
-      if (!this.enabled)
-        return;
-      const overlay = new SelectionOverlay('region', frozen, listCaptureWindows(true), listCaptureMonitors());
-      this.activeOverlay = overlay;
-      res = await overlay.open();
-    } finally {
-      this.openingOverlay = false;
-      this.activeOverlay?.close();
-      this.activeOverlay = null;
-    }
-    if (!this.enabled || res?.kind !== 'region')
+    const rect = await this.selectRegionInteractive();
+    if (!rect)
       return;
 
     const session = new ScrollCaptureSession(
-      res.rect,
+      rect,
       (sessionDir, frameCount) => {
         this.activeScroll = null;
         if (!this.enabled || frameCount === 0) {
           removeDirRecursive(sessionDir);
           return;
         }
-        const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir();
-        const out = resolveSavePath(
-          this.settings.get_string('save-dir'),
-          this.settings.get_string('filename-template'),
-          pictures,
-        );
         this.spawnUiHelper([
           '--stitch',
           sessionDir,
-          '--output',
-          out,
           '--timeout',
           String(this.settings.get_int('thumbnail-timeout')),
         ]);
@@ -279,62 +252,68 @@ export default class SoleraCaptureExtension extends Extension implements Capture
     session.start();
   }
 
+  private hasUiHelper(): boolean {
+    if (GLib.file_test(resolveUiBinary(), GLib.FileTest.IS_EXECUTABLE))
+      return true;
+    Main.notify('SoleraCapture', _('soleracapture-ui was not found in PATH'));
+    return false;
+  }
+
   private spawnUiHelper(args: string[]): void {
-    const uiBin = resolveUiBinary();
-    if (!GLib.file_test(uiBin, GLib.FileTest.IS_EXECUTABLE)) {
-      Main.notify('SoleraCapture', _('soleracapture-ui was not found in PATH'));
-      return;
-    }
-    Gio.Subprocess.new([uiBin, ...args], Gio.SubprocessFlags.NONE);
+    if (this.hasUiHelper())
+      Gio.Subprocess.new([resolveUiBinary(), ...args], Gio.SubprocessFlags.NONE);
   }
 
   private defaultCursor(): boolean {
     return this.settings.get_boolean('include-cursor');
   }
 
-  private async runOverlay(mode: OverlayMode, tempFile: boolean, includeCursor = false): Promise<string> {
+  private async openOverlay(mode: OverlayMode): Promise<{ frozen: FrozenStage; result: OverlayResult } | null> {
     if (!this.enabled || this.openingOverlay || this.activeOverlay || this.activeScroll)
-      return '';
+      return null;
 
     this.openingOverlay = true;
     try {
       const frozen = await captureFrozenStage();
       if (!this.enabled)
-        return '';
+        return null;
       const windows = mode === 'screen' ? [] : listCaptureWindows(true);
-      const monitors = listCaptureMonitors();
-      const overlay = new SelectionOverlay(mode, frozen, windows, monitors);
-      this.activeOverlay = overlay;
-
-      const result = await overlay.open();
-      if (!this.enabled || result.kind === 'cancelled')
-        return '';
-
-      if (result.kind === 'color') {
-        copyTextToClipboard(result.hex);
-        Main.notify('SoleraCapture', fmt(_('Color {hex} copied to the clipboard'), { hex: result.hex }));
-        return result.hex;
-      }
-
-      if (result.kind === 'window') {
-        const pngBytes = await captureWindowActor(result.entry.actor);
-        return await deliverCapture(pngBytes, this.settings, tempFile);
-      }
-
-      const pngBytes = await compositeTextureToPng(
-        frozen.texture,
-        result.rect.x,
-        result.rect.y,
-        result.rect.width,
-        result.rect.height,
-        frozen.scale,
-        includeCursor ? frozen.cursor : null,
-      );
-      return await deliverCapture(pngBytes, this.settings, tempFile);
+      this.activeOverlay = new SelectionOverlay(mode, frozen, windows, listCaptureMonitors());
+      const result = await this.activeOverlay.open();
+      return this.enabled ? { frozen, result } : null;
     } finally {
       this.openingOverlay = false;
       this.activeOverlay?.close();
       this.activeOverlay = null;
     }
+  }
+
+  private async runOverlay(mode: OverlayMode, tempFile: boolean, includeCursor = false): Promise<string> {
+    const opened = await this.openOverlay(mode);
+    if (!opened || opened.result.kind === 'cancelled')
+      return '';
+    const { frozen, result } = opened;
+
+    if (result.kind === 'color') {
+      copyTextToClipboard(result.hex);
+      Main.notify('SoleraCapture', fmt(_('Color {hex} copied to the clipboard'), { hex: result.hex }));
+      return result.hex;
+    }
+
+    if (result.kind === 'window') {
+      const pngBytes = await captureWindowActor(result.entry.actor);
+      return deliverCapture(pngBytes, this.settings, tempFile);
+    }
+
+    const pngBytes = await compositeTextureToPng(
+      frozen.texture,
+      result.rect.x,
+      result.rect.y,
+      result.rect.width,
+      result.rect.height,
+      frozen.scale,
+      includeCursor ? frozen.cursor : null,
+    );
+    return deliverCapture(pngBytes, this.settings, tempFile);
   }
 }

@@ -8,12 +8,12 @@ import {
   clampZoom,
   createShmTempPath,
   PIN_WINDOW_PREFIX,
-  resolveSavePath,
 } from '../shared/core';
 import { _, fmt } from '../shared/i18n';
 import {
   attachFileDragSource,
   copyTextureToClipboard,
+  defaultSavePath,
   deleteFileQuietly,
   installUiCss,
   notifySavedFile,
@@ -109,8 +109,7 @@ export function runPinApp(opts: PinOptions): number {
     pill.add_css_class('soleracapture-pill');
 
     const saveCopy = () => {
-      const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir();
-      const dest = resolveSavePath('', 'SoleraPin_%Y-%m-%d_%H-%M-%S.png', pictures);
+      const dest = defaultSavePath('SoleraPin_%Y-%m-%d_%H-%M-%S.png');
       const destFile = Gio.File.new_for_path(dest);
       const parent = destFile.get_parent();
       if (parent && !parent.query_exists(null))

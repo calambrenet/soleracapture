@@ -22,7 +22,7 @@ export type OverlayMode = 'region' | 'window' | 'screen' | 'color';
 export type OverlayResult =
   | { kind: 'region'; rect: Rect }
   | { kind: 'window'; entry: CapturedWindowEntry }
-  | { kind: 'screen'; rect: Rect; monitorIndex: number | null }
+  | { kind: 'screen'; rect: Rect }
   | { kind: 'color'; hex: string }
   | { kind: 'cancelled' };
 
@@ -249,12 +249,11 @@ export class SelectionOverlay {
   private captureMonitorByIndex(idx: number): void {
     const mon = this.monitors[idx];
     if (mon) {
-      this.finish({ kind: 'screen', rect: mon.rect, monitorIndex: mon.index });
+      this.finish({ kind: 'screen', rect: mon.rect });
     } else {
       this.finish({
         kind: 'screen',
         rect: { x: 0, y: 0, width: this.frozen.width, height: this.frozen.height },
-        monitorIndex: null,
       });
     }
   }
@@ -377,7 +376,6 @@ export class SelectionOverlay {
         this.finish({
           kind: 'screen',
           rect: { x: 0, y: 0, width: this.frozen.width, height: this.frozen.height },
-          monitorIndex: null,
         });
         return Clutter.EVENT_STOP;
       }

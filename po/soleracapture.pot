@@ -404,7 +404,8 @@ msgstr ""
 msgid "Finish"
 msgstr ""
 
-#: src/extension/scrollCapture.ts src/ui/recorder/recordBar.ts
+#: src/extension/scrollCapture.ts src/ui/editor/editorWindow.ts
+#: src/ui/recorder/recordBar.ts
 msgid "Cancel"
 msgstr ""
 
@@ -600,6 +601,18 @@ msgstr ""
 msgid "Pinned to screen"
 msgstr ""
 
+#: src/ui/editor/editorWindow.ts
+msgid "Discard the changes?"
+msgstr ""
+
+#: src/ui/editor/editorWindow.ts
+msgid "The annotations have not been saved or copied."
+msgstr ""
+
+#: src/ui/editor/editorWindow.ts
+msgid "Discard"
+msgstr ""
+
 #: src/ui/editor/render.ts
 msgid "Activate Solera Linux"
 msgstr ""
@@ -635,6 +648,14 @@ msgid "No frames were captured to stitch"
 msgstr ""
 
 #: src/ui/main.ts
+msgid "Could not save the scrolling capture"
+msgstr ""
+
+#: src/ui/main.ts
+msgid "{error} (frames kept for one day at {path})"
+msgstr ""
+
+#: src/ui/main.ts
 msgid "Scrolling capture saved ({file}) · {count} fast jumps could not be aligned"
 msgstr ""
 
@@ -642,12 +663,8 @@ msgstr ""
 msgid "Scrolling capture saved: {file}"
 msgstr ""
 
-#: src/ui/ocr/engine.ts
-msgid "Tesseract is not installed (install \"tesseract\" or set up an OCR API in Preferences)"
-msgstr ""
-
-#: src/ui/ocr/engine.ts
-msgid "Tesseract failed: {details}"
+#: src/ui/main.ts
+msgid "The end is missing: the image reached its maximum height"
 msgstr ""
 
 #: src/ui/ocr/engine.ts
@@ -656,6 +673,14 @@ msgstr ""
 
 #: src/ui/ocr/engine.ts
 msgid "The OCR API returned HTTP {status}: {details}"
+msgstr ""
+
+#: src/ui/ocr/engine.ts
+msgid "Tesseract is not installed (install \"tesseract\" or set up an OCR API in Preferences)"
+msgstr ""
+
+#: src/ui/ocr/engine.ts
+msgid "Tesseract failed: {details}"
 msgstr ""
 
 #: src/ui/ocr/liveText.ts src/ui/ocr/ocrWindow.ts

@@ -5,7 +5,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
-import { formatAccelLabel, formatRecordClock } from '../shared/core';
+import { formatAccelLabel, formatRecordClock, makeDirsAsync } from '../shared/core';
 import { _, formatMenuLabel } from '../shared/i18n';
 
 export interface IndicatorCallbacks {
@@ -146,11 +146,10 @@ export class PanelIndicator {
 
     const openDirItem = new PopupMenu.PopupMenuItem(_('Open screenshots folder'));
     openDirItem.connect('activate', () => {
-      const dir = this.callbacks.getSaveDir();
-      const file = Gio.File.new_for_path(dir);
-      if (!file.query_exists(null))
-        file.make_directory_with_parents(null);
-      Gio.AppInfo.launch_default_for_uri(file.get_uri(), null);
+      const dir = Gio.File.new_for_path(this.callbacks.getSaveDir());
+      makeDirsAsync(dir)
+        .then(() => Gio.AppInfo.launch_default_for_uri(dir.get_uri(), null))
+        .catch(err => logError(err, 'SoleraCapture: could not open the screenshots folder'));
     });
     btn.menu.addMenuItem(openDirItem);
 
