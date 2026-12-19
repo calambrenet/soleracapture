@@ -45,7 +45,10 @@ const realParseLaunch = Gst.parse_launch;
 let sourceCaps = '';
 (Gst as any).parse_launch = (desc: string) => {
   const fake = `videotestsrc name=videosrc is-live=true ! capsfilter name=testcaps caps=${sourceCaps}`;
-  return realParseLaunch(desc.replace(/pipewiresrc.*?resend-last=true/, fake));
+  const replaced = desc
+    .replace(/pipewiresrc.*?resend-last=true/, fake)
+    .replace(/pulsesrc name=desktopsrc device="@DEFAULT_MONITOR@"/, 'audiotestsrc name=desktopsrc is-live=true');
+  return realParseLaunch(replaced);
 };
 
 interface Session {
@@ -54,7 +57,12 @@ interface Session {
   externalStop: Promise<void>;
 }
 
-function record(fileName: string, format: RecordFormat, caps = 'video/x-raw,width=640,height=480'): Session {
+function record(
+  fileName: string,
+  format: RecordFormat,
+  caps = 'video/x-raw,width=640,height=480',
+  desktopAudio = false,
+): Session {
   sourceCaps = caps;
   let notifyStop = () => {};
   const externalStop = new Promise<void>(resolve => (notifyStop = resolve));
@@ -63,7 +71,7 @@ function record(fileName: string, format: RecordFormat, caps = 'video/x-raw,widt
     format,
     fps: 30,
     includeCursor: true,
-    desktopAudio: false,
+    desktopAudio,
     micAudio: false,
     outputPath: `${dir}/${fileName}`,
     onExternalStop: notifyStop,
@@ -136,6 +144,22 @@ async function testSourceErrorBeforeClosedIsSaved(): Promise<void> {
   await externalStop;
   const info = probe(await recorder.stop(false));
   assertEq(info.seconds > 0.4, true, 'recording is kept when the video source fails');
+}
+
+async function testAudioErrorFlushesWithoutTimeout(): Promise<void> {
+  const { recorder, pipeline, externalStop } = record('lost-audio.mp4', 'mp4', undefined, true);
+  await sleep(1000);
+  const audio = pipeline.get_by_name('desktopsrc');
+  // Simulate a dead audio device that stops pushing buffers and will not forward EOS
+  audio.set_locked_state(true);
+  audio.set_state(Gst.State.READY);
+  postError(pipeline, 'desktopsrc');
+  await externalStop;
+  const t0 = GLib.get_monotonic_time();
+  const info = probe(await recorder.stop(false));
+  const elapsedMs = (GLib.get_monotonic_time() - t0) / 1000;
+  assertEq(info.seconds > 0.4, true, 'recording is kept when an audio source fails');
+  assertEq(elapsedMs < 5000, true, `audio error flushes promptly instead of timing out (${Math.round(elapsedMs)}ms)`);
 }
 
 async function testMuxErrorIsReportedAndKept(): Promise<void> {
@@ -257,6 +281,7 @@ let failure: unknown = null;
       testOddSizeMp4KeepsMainLoopRunning,
       testOutputWithoutExtension,
       testSourceErrorBeforeClosedIsSaved,
+      testAudioErrorFlushesWithoutTimeout,
       testMuxErrorIsReportedAndKept,
       testPausedAndDiscard,
       testRecovery,

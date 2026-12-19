@@ -469,15 +469,27 @@ export class ScreenRecorder {
         this.pipeline.set_state(Gst.State.PLAYING);
       }
 
-      if (this.sessionClosedByMutter || this.busErrorSource === 'videosrc') {
-        // The dead video source no longer forwards EOS downstream. Detach it and inject EOS
-        // into videorate + the live audio sources so the muxer flushes cleanly.
-        const vsrc = this.pipeline.get_by_name('videosrc');
-        vsrc.set_locked_state(true);
-        vsrc.set_state(Gst.State.NULL);
-        this.pipeline.get_by_name('vrate').get_static_pad('sink').send_event(Gst.Event.new_eos());
-        this.pipeline.get_by_name('desktopsrc')?.send_event(Gst.Event.new_eos());
-        this.pipeline.get_by_name('micsrc')?.send_event(Gst.Event.new_eos());
+      const dead = new Set<string>();
+      if (this.sessionClosedByMutter)
+        dead.add('videosrc');
+      if (INPUT_ELEMENTS.has(this.busErrorSource))
+        dead.add(this.busErrorSource);
+
+      if (dead.size > 0) {
+        // Dead sources stop forwarding EOS. Detach them and inject EOS downstream plus into live inputs.
+        for (const name of INPUT_ELEMENTS) {
+          const el = this.pipeline.get_by_name(name);
+          if (!el)
+            continue;
+          if (dead.has(name)) {
+            const peer = el.get_static_pad('src').get_peer();
+            el.set_locked_state(true);
+            el.set_state(Gst.State.NULL);
+            peer?.send_event(Gst.Event.new_eos());
+          } else {
+            el.send_event(Gst.Event.new_eos());
+          }
+        }
       } else {
         this.pipeline.send_event(Gst.Event.new_eos());
       }
