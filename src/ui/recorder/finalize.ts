@@ -3,8 +3,8 @@ import GLib from 'gi://GLib';
 import { ensureUniquePath, formatFilename } from '../../shared/core';
 import { _, fmt } from '../../shared/i18n';
 
-// "<output>.<pid>.part.mkv": the pid tells a live recording from an interrupted one
-const STAGING_PATTERN = /^(.+)\.(\d+)\.part\.mkv$/;
+// "<output>.<pid>[.recover].part.mkv": the pid tells a live recording from an interrupted one
+const STAGING_PATTERN = /^(.+)\.(\d+)(?:\.recover)?\.part\.mkv$/;
 // "recording-<start ms>.<pid>.mkv": source of a GIF, WebP or APNG. Older versions left the pid out
 const ANIMATION_PATTERN = /^recording-(\d+)(?:\.(\d+))?\.mkv$/;
 
@@ -173,8 +173,8 @@ export async function recoverInterruptedRecordings(
       continue;
     }
 
-    // Claim the file under our own pid so a second recorder does not process it too
-    const claimed = getStagingMkvPath(parsed.outputPath);
+    // Claim under a distinct recovery suffix so a live recording in this process cannot collide
+    const claimed = `${parsed.outputPath}.${ownPid()}.recover.part.mkv`;
     const source = Gio.File.new_for_path(path);
     try {
       source.move(Gio.File.new_for_path(claimed), Gio.FileCopyFlags.NONE, null, null);

@@ -181,12 +181,15 @@ async function testRecovery(): Promise<void> {
   );
   await live.recorder.stop(true);
 
+  const ownPid = new Gio.Credentials().get_unix_pid();
+  const sameTargetLive = getStagingMkvPath(`${recDir}/crashed.mp4`, ownPid);
+  GLib.file_set_contents(sameTargetLive, 'live recording in same process');
   GLib.file_set_contents(getStagingMkvPath(`${recDir}/garbage.mp4`, 222), 'not a video');
   GLib.file_set_contents(getStagingMkvPath(`${recDir}/empty.mp4`, 333), '');
   GLib.file_set_contents(getStagingMkvPath(`${recDir}/running.mp4`, 444), 'still recording');
   GLib.file_set_contents(`${recDir}/crashed.mp4.111.part.mp4`, 'half a remux');
 
-  const recovered = await recoverInterruptedRecordings(recDir, pid => pid === 444);
+  const recovered = await recoverInterruptedRecordings(recDir, pid => pid === 444 || pid === ownPid);
   assertEq(
     recovered.sort((a, b) => a.path.localeCompare(b.path)),
     [
@@ -197,8 +200,13 @@ async function testRecovery(): Promise<void> {
   );
   assertEq(probe(`${recDir}/crashed.mp4`).seconds > 0.3, true, 'recovered mp4 is playable');
   assertEq(
+    new TextDecoder().decode(GLib.file_get_contents(sameTargetLive)[1]),
+    'live recording in same process',
+    'recovery does not collide with a live recording to the same output path',
+  );
+  assertEq(
     listDir(recDir),
-    ['crashed.mp4', 'garbage.mkv', 'running.mp4.444.part.mkv'],
+    ['crashed.mp4', GLib.path_get_basename(sameTargetLive), 'garbage.mkv', 'running.mp4.444.part.mkv'].sort(),
     'recovery leaves only results and live recordings',
   );
   assertEq(await recoverInterruptedRecordings(`${dir}/missing`), [], 'recovery ignores a missing folder');
@@ -234,6 +242,11 @@ async function testInterruptedAnimations(): Promise<void> {
 }
 
 assertEq(parseStagingMkvPath('/v/a.1.mp4.77.part.mkv'), { outputPath: '/v/a.1.mp4', pid: 77 }, 'staging name round trip');
+assertEq(
+  parseStagingMkvPath('/v/a.1.mp4.77.recover.part.mkv'),
+  { outputPath: '/v/a.1.mp4', pid: 77 },
+  'recovery staging name round trip',
+);
 assertEq(parseStagingMkvPath('/v/a.mkv'), null, 'ordinary MKV files are not staging files');
 
 const loop = new GLib.MainLoop(null, false);
