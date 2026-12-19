@@ -324,13 +324,21 @@ export function notifySavedInShell(title: string, body: string, filePath: string
   sharedNotifSource.addNotification(notification);
 }
 
-export async function deliverCapture(pngBytes: any, settings: any, tempFile: boolean): Promise<string> {
+export async function deliverCapture(
+  pngBytes: any,
+  settings: any,
+  tempFile: boolean,
+  isEnabled: () => boolean = () => true,
+): Promise<string> {
   if (tempFile)
     return atomicWriteBytesAsync(createShmTempPath('soleracapture'), pngBytes);
 
   const copied = settings.get_boolean('copy-to-clipboard');
   const shouldSave = settings.get_boolean('save-to-file');
   const showThumb = settings.get_boolean('show-thumbnail');
+  const saveDir = shouldSave ? settings.get_string('save-dir') : '';
+  const template = shouldSave ? settings.get_string('filename-template') : '';
+  const thumbTimeout = showThumb ? settings.get_int('thumbnail-timeout') : 0;
 
   if (copied)
     St.Clipboard.get_default().set_content(St.ClipboardType.CLIPBOARD, 'image/png', pngBytes);
@@ -339,20 +347,19 @@ export async function deliverCapture(pngBytes: any, settings: any, tempFile: boo
   if (shouldSave) {
     const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir();
     try {
-      const target = resolveSavePath(
-        settings.get_string('save-dir'),
-        settings.get_string('filename-template'),
-        pictures,
-        new Date(),
-        false,
-      );
+      const target = resolveSavePath(saveDir, template, pictures, new Date(), false);
       savedPath = await atomicWriteBytesAsync(await ensureUniquePathAsync(target), pngBytes);
     } catch (err) {
       // Keep going: the capture can still reach the clipboard and the thumbnail
       logError(err, 'SoleraCapture: could not save the capture');
-      Main.notify('SoleraCapture', fmt(_('Could not save the capture: {error}'), { error: errorMessage(err) }));
+      if (isEnabled())
+        Main.notify('SoleraCapture', fmt(_('Could not save the capture: {error}'), { error: errorMessage(err) }));
     }
   }
+
+  // Stop before creating a MessageTray source or spawning UI if disabled mid-write
+  if (!isEnabled())
+    return savedPath || (copied ? 'clipboard' : '');
 
   // Always notify with an "Abrir" action button whenever a file is saved
   if (savedPath) {
@@ -369,12 +376,20 @@ export async function deliverCapture(pngBytes: any, settings: any, tempFile: boo
   const uiBin = showThumb ? resolveUiBinary() : null;
   if (uiBin && GLib.file_test(uiBin, GLib.FileTest.IS_EXECUTABLE)) {
     const thumbPath = savedPath || (await atomicWriteBytesAsync(createShmTempPath('soleracapture-thumb'), pngBytes));
+    if (!isEnabled()) {
+      if (!savedPath) {
+        try {
+          Gio.File.new_for_path(thumbPath).delete(null);
+        } catch {}
+      }
+      return savedPath || (copied ? 'clipboard' : '');
+    }
     const args = [
       uiBin,
       '--thumbnail',
       thumbPath,
       '--timeout',
-      String(settings.get_int('thumbnail-timeout')),
+      String(thumbTimeout),
     ];
     if (!savedPath)
       args.push('--temp');

@@ -130,7 +130,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       return this.runOverlay('screen', tempFile, includeCursor);
 
     const pngBytes = await captureDirectScreen(includeCursor);
-    return deliverCapture(pngBytes, this.settings, tempFile);
+    return this.deliver(pngBytes, tempFile);
   }
 
   async captureWindow(windowId: number, _includeCursor: boolean, tempFile: boolean): Promise<string> {
@@ -139,7 +139,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       if (!target)
         throw new Error(fmt(_('There is no window with ID {id}'), { id: windowId }));
       const pngBytes = await captureWindowActor(target.actor);
-      return deliverCapture(pngBytes, this.settings, tempFile);
+      return this.deliver(pngBytes, tempFile);
     }
     return this.runOverlay('window', tempFile);
   }
@@ -153,7 +153,8 @@ export default class SoleraCaptureExtension extends Extension implements Capture
   }
 
   notifySaved(title: string, body: string, filePath: string): void {
-    notifySavedInShell(title, body, filePath);
+    if (this.enabled)
+      notifySavedInShell(title, body, filePath);
   }
 
   setRecordingState(
@@ -288,6 +289,12 @@ export default class SoleraCaptureExtension extends Extension implements Capture
     }
   }
 
+  private deliver(pngBytes: any, tempFile: boolean): Promise<string> {
+    if (!this.enabled)
+      return Promise.resolve('');
+    return deliverCapture(pngBytes, this.settings, tempFile, () => this.enabled);
+  }
+
   private async runOverlay(mode: OverlayMode, tempFile: boolean, includeCursor = false): Promise<string> {
     const opened = await this.openOverlay(mode);
     if (!opened || opened.result.kind === 'cancelled')
@@ -302,7 +309,7 @@ export default class SoleraCaptureExtension extends Extension implements Capture
 
     if (result.kind === 'window') {
       const pngBytes = await captureWindowActor(result.entry.actor);
-      return deliverCapture(pngBytes, this.settings, tempFile);
+      return this.deliver(pngBytes, tempFile);
     }
 
     const pngBytes = await compositeTextureToPng(
@@ -314,6 +321,6 @@ export default class SoleraCaptureExtension extends Extension implements Capture
       frozen.scale,
       includeCursor ? frozen.cursor : null,
     );
-    return deliverCapture(pngBytes, this.settings, tempFile);
+    return this.deliver(pngBytes, tempFile);
   }
 }
