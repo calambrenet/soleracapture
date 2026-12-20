@@ -28,4 +28,6 @@ region_shortcut() {
 }
 [[ "$(region_shortcut "dist/$EXT")" == "@as []" ]]
 [[ "$(region_shortcut "$STAGE/usr/share/gnome-shell/extensions/$EXT")" == "['Print']" ]]
+glib-compile-schemas "$STAGE/usr/share/glib-2.0/schemas"
+[[ "$(region_shortcut "$STAGE/usr/share/glib-2.0")" == "['Print']" ]]
 echo "Default shortcuts are right in both packages"

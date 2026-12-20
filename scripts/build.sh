@@ -108,6 +108,7 @@ if [[ -n "$DESTDIR" ]]; then
   install -m 0755 "$DIST_BIN/soleracapture-record" "$SYS_BIN/soleracapture-record"
   install -m 0755 "$DIST_BIN/soleracapture-ui" "$SYS_BIN/soleracapture-ui"
   install -m 0644 "$ROOT/data/schemas/org.gnome.shell.extensions.soleracapture.gschema.xml" "$SYS_SCHEMAS/"
+  install -m 0644 "$ROOT/data/schemas/solera.gschema.override" "$SYS_SCHEMAS/20_soleracapture.gschema.override"
   install -m 0644 "$ROOT/data/applications/org.soleralinux.Capture.desktop" "$SYS_APPS/"
   echo "Staged system package -> $DESTDIR"
 fi
