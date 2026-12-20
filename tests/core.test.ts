@@ -47,7 +47,13 @@ import {
 import { fmt, formatMenuLabel } from '../src/shared/i18n';
 import { exportAnnotatedPng } from '../src/ui/editor/render';
 import { convertExportColorMode, hasHeifEncoder, replaceExtension } from '../src/ui/hdr/export';
-import { formatSelectedWords, parseHttpOcrResponse, parseTesseractTsv, selectWordsInRect } from '../src/ui/ocr/engine';
+import {
+  formatSelectedWords,
+  parseHttpOcrResponse,
+  parseTesseractTsv,
+  runOcrAsync,
+  selectWordsInRect,
+} from '../src/ui/ocr/engine';
 import { buildGstPipeline, isAnimatedFormat } from '../src/ui/recorder/engine';
 import { findStaticBands, stitchFramesToPng } from '../src/ui/stitcher/stitch';
 
@@ -663,6 +669,20 @@ printf 'h\\n5\\t1\\t1\\t1\\t1\\t1\\t1\\t2\\t3\\t4\\t95\\tfallback\\n'
   assertEq([status, JSON.parse(output).text], [0, 'fallback'], 'the CLI falls back to English');
   assertEq(ocr('/missing.png'), [1, ''], 'the CLI fails on a missing image');
   removeDirRecursive(dir);
+}
+
+// 26. runOcrAsync rejects asynchronously instead of throwing synchronously on a missing file
+{
+  let syncThrew = false;
+  let rejected = false;
+  try {
+    await runOcrAsync('/nonexistent-soleracapture-ocr.png', { backend: 'tesseract', useCache: true }).catch(() => {
+      rejected = true;
+    });
+  } catch {
+    syncThrew = true;
+  }
+  assertEq([syncThrew, rejected], [false, true], 'runOcrAsync rejects instead of throwing synchronously');
 }
 
 print('ALL SOLERACAPTURE SELF-CHECKS PASSED');

@@ -268,7 +268,7 @@ export function formatSelectedWords(words: OcrWord[]): string {
   return lines.map(l => l.join(' ')).join('\n');
 }
 
-export function runOcrAsync(imagePath: string, config?: Partial<OcrConfig>): Promise<OcrResult> {
+export async function runOcrAsync(imagePath: string, config?: Partial<OcrConfig>): Promise<OcrResult> {
   const cfg: OcrConfig = { ...loadOcrConfig(), ...config };
   const startUs = GLib.get_monotonic_time();
   const cachePath = GLib.build_filenamev([getOcrCacheDir(), `${computeCacheKey(imagePath, cfg)}.json`]);
@@ -276,7 +276,7 @@ export function runOcrAsync(imagePath: string, config?: Partial<OcrConfig>): Pro
   if (cfg.useCache) {
     const cached = readOcrCache(cachePath, startUs);
     if (cached)
-      return Promise.resolve(cached);
+      return cached;
   }
 
   // Never cache a fallback language (e.g. eng) under the originally requested language key (e.g. spa+eng)
