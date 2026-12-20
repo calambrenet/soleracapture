@@ -49,6 +49,39 @@ Dual-process design, 0 MB idle overhead:
 - Optional: `tesseract` (+ language data) for offline OCR, `libheif` for
   HEIC/AVIF export
 
+## Installation
+
+Download the file for your distribution from the
+[latest GitHub Release](https://github.com/calambrenet/soleracapture/releases/latest).
+Each distro package already includes everything (extension, `soleracapture-ui`
+and the three CLI tools) — you only need that one file.
+
+| System | File to download | Install command |
+| --- | --- | --- |
+| Ubuntu / Debian | `soleracapture_<ver>_all.deb` | `sudo apt install ./soleracapture_<ver>_all.deb` |
+| Fedora | `soleracapture-<ver>-1.fedora.noarch.rpm` | `sudo dnf install ./soleracapture-<ver>-1.fedora.noarch.rpm` |
+| openSUSE | `soleracapture-<ver>-1.opensuse.noarch.rpm` | `sudo zypper install ./soleracapture-<ver>-1.opensuse.noarch.rpm` |
+| Arch Linux | `soleracapture-<ver>-1-any.pkg.tar.zst` | `sudo pacman -U ./soleracapture-<ver>-1-any.pkg.tar.zst` |
+| Extension only | `soleracapture@soleralinux.org.shell-extension.zip` | `gnome-extensions install soleracapture@soleralinux.org.shell-extension.zip` |
+
+- `soleracapture@soleralinux.org.shell-extension.zip` installs only the GNOME
+  Shell extension (capture, magnifier and color picker), without `soleracapture-ui`
+  (editor, pins, OCR, scrolling capture and screen recording). Use a distro
+  package if you want the full suite.
+- `SHA256SUMS.txt` is optional and lets you verify your download with
+  `sha256sum --ignore-missing -c SHA256SUMS.txt`.
+
+On Wayland, log out and back in once after installing for the first time so
+GNOME Shell discovers the extension, then enable it:
+
+```bash
+gnome-extensions enable soleracapture@soleralinux.org
+```
+
+Keyboard shortcuts are off by default in the release packages so they do not
+take over GNOME's `Print` keys automatically; turn on the suggested shortcuts
+or configure your own in the extension Preferences.
+
 ## Building from source
 
 ```bash
@@ -60,14 +93,9 @@ Dual-process design, 0 MB idle overhead:
 ```
 
 Building needs `esbuild`, `typescript`, `glib2` and `gettext`. After changing any
-user-visible string, run `./scripts/update-po.sh` and complete `po/*.po`.
-
-On Wayland, log out and back in once after installing for the first time so
-GNOME Shell discovers the extension, then:
-
-```bash
-gnome-extensions enable soleracapture@soleralinux.org
-```
+user-visible string, run `./scripts/update-po.sh` and complete `po/*.po`. After
+the first `--install` on Wayland, log out and enable the extension as shown in
+[Installation](#installation).
 
 ## Uninstalling
 
