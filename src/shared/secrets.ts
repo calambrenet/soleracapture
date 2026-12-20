@@ -42,12 +42,16 @@ export function storeOcrApiKeySecret(apiKey: string): boolean {
 }
 
 /** Reads the key from the keyring, migrating the plaintext one older versions kept in dconf. */
-export function loadOcrApiKey(settings: GioSettingsLike): string {
-  const stored = loadOcrApiKeySecret();
+export function loadOcrApiKey(
+  settings: Pick<GioSettingsLike, 'get_string' | 'set_string'>,
+  loadSecret: () => string | null = loadOcrApiKeySecret,
+  storeSecret: (apiKey: string) => boolean = storeOcrApiKeySecret,
+): string {
+  const stored = loadSecret();
   if (stored)
     return stored;
   const legacyKey = settings.get_string('ocr-api-key').trim();
-  if (legacyKey && storeOcrApiKeySecret(legacyKey))
+  if (legacyKey && storeSecret(legacyKey))
     settings.set_string('ocr-api-key', '');
   return legacyKey;
 }

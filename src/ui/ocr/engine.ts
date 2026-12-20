@@ -192,7 +192,7 @@ function readOcrCache(cachePath: string, startUs: number): OcrResult | null {
   }
 }
 
-function pruneOcrCache(cacheDir: string): void {
+export function pruneOcrCache(cacheDir: string, maxEntries = MAX_OCR_CACHE_ENTRIES): void {
   try {
     const folder = Gio.File.new_for_path(cacheDir);
     if (!folder.query_exists(null))
@@ -209,10 +209,10 @@ function pruneOcrCache(cacheDir: string): void {
       }
     }
     en.close(null);
-    if (entries.length <= MAX_OCR_CACHE_ENTRIES)
+    if (entries.length <= maxEntries)
       return;
     entries.sort((a, b) => a.mtime - b.mtime);
-    for (let i = 0; i < entries.length - MAX_OCR_CACHE_ENTRIES; i++) {
+    for (let i = 0; i < entries.length - maxEntries; i++) {
       try {
         folder.get_child(entries[i].name).delete(null);
       } catch {}

@@ -46,12 +46,14 @@ import {
   translateAnnotation,
 } from '../src/ui/editor/model';
 import { fmt, formatMenuLabel } from '../src/shared/i18n';
+import { loadOcrApiKey } from '../src/shared/secrets';
 import { exportAnnotatedPng } from '../src/ui/editor/render';
 import { convertExportColorMode, hasHeifEncoder, replaceExtension } from '../src/ui/hdr/export';
 import {
   formatSelectedWords,
   parseHttpOcrResponse,
   parseTesseractTsv,
+  pruneOcrCache,
   runOcrAsync,
   selectWordsInRect,
 } from '../src/ui/ocr/engine';
@@ -755,6 +757,98 @@ printf 'h\\n5\\t1\\t1\\t1\\t1\\t1\\t1\\t2\\t3\\t4\\t95\\tfallback\\n'
     syncThrew = true;
   }
   assertEq([syncThrew, rejected], [false, true], 'runOcrAsync rejects instead of throwing synchronously');
+}
+
+// 27. OCR API key migration from legacy dconf key to keyring
+{
+  const makeSettings = (initial: string) => {
+    let val = initial;
+    return {
+      get_string: () => val,
+      set_string: (_k: string, next: string) => {
+        val = next;
+        return true;
+      },
+      current: () => val,
+    };
+  };
+
+  const s1 = makeSettings('  legacy-secret  ');
+  let saved = '';
+  assertEq(
+    loadOcrApiKey(s1, () => null, key => ((saved = key), true)),
+    'legacy-secret',
+    'loadOcrApiKey returns migrated legacy key',
+  );
+  assertEq([saved, s1.current()], ['legacy-secret', ''], 'loadOcrApiKey clears dconf after storing in keyring');
+
+  const s2 = makeSettings('keep-in-dconf');
+  assertEq(
+    loadOcrApiKey(s2, () => null, () => false),
+    'keep-in-dconf',
+    'loadOcrApiKey returns legacy key if keyring store fails',
+  );
+  assertEq(s2.current(), 'keep-in-dconf', 'loadOcrApiKey keeps dconf key when keyring store fails');
+
+  const s3 = makeSettings('stale-dconf');
+  assertEq(
+    loadOcrApiKey(s3, () => 'keyring-key', () => false),
+    'keyring-key',
+    'loadOcrApiKey prefers keyring value over dconf',
+  );
+}
+
+// 28. OCR cache hit, fallback-language key isolation, and pruning
+{
+  const dir = GLib.dir_make_tmp('sc-ocr-cache-XXXXXX');
+  const prevCache = GLib.getenv('XDG_CACHE_HOME');
+  const prevPath = GLib.getenv('PATH');
+  const countFile = `${dir}/calls`;
+  GLib.file_set_contents(
+    `${dir}/tesseract`,
+    `#!/bin/sh
+echo x >> "${countFile}"
+[ "$4" = eng ] || exit 1
+printf 'h\\n5\\t1\\t1\\t1\\t1\\t1\\t1\\t2\\t3\\t4\\t95\\tcached-ok\\n'
+`,
+  );
+  GLib.chmod(`${dir}/tesseract`, 0o700);
+  const img = `${dir}/sample.png`;
+  new Cairo.ImageSurface(Cairo.Format.ARGB32, 16, 16).writeToPNG(img);
+
+  try {
+    GLib.setenv('XDG_CACHE_HOME', `${dir}/cache`, true);
+    GLib.setenv('PATH', `${dir}:${prevPath ?? ''}`, true);
+    const first = await runOcrAsync(img, { backend: 'tesseract', langs: 'spa+eng', useCache: true });
+    assertEq([first.text, first.cached], ['cached-ok', false], 'OCR fallback runs tesseract on miss');
+    // Fallback result must be cached under eng, not under spa+eng
+    const engHit = await runOcrAsync(img, { backend: 'tesseract', langs: 'eng', useCache: true });
+    assertEq([engHit.text, engHit.cached], ['cached-ok', true], 'OCR fallback result is cached under eng');
+    const spaAgain = await runOcrAsync(img, { backend: 'tesseract', langs: 'spa+eng', useCache: true });
+    assertEq(spaAgain.cached, false, 'OCR fallback is never cached under the missing language key');
+    const calls = new TextDecoder().decode(GLib.file_get_contents(countFile)[1]).trim().split('\n').length;
+    assertEq(calls, 4, 'eng hit skipped tesseract while spa+eng retried');
+
+    const pruneDir = `${dir}/prune`;
+    GLib.mkdir_with_parents(pruneDir, 0o700);
+    for (const [name, mtime] of [['old.json', 1000], ['mid.json', 2000], ['new.json', 3000]] as const) {
+      const p = `${pruneDir}/${name}`;
+      GLib.file_set_contents(p, '{}');
+      Gio.File.new_for_path(p).set_attribute_uint64('time::modified', mtime, Gio.FileQueryInfoFlags.NONE, null);
+    }
+    pruneOcrCache(pruneDir, 2);
+    assertEq(
+      ['old.json', 'mid.json', 'new.json'].filter(n => GLib.file_test(`${pruneDir}/${n}`, GLib.FileTest.EXISTS)),
+      ['mid.json', 'new.json'],
+      'pruneOcrCache evicts oldest entries beyond maxEntries',
+    );
+  } finally {
+    if (prevCache === null) GLib.unsetenv('XDG_CACHE_HOME');
+    else GLib.setenv('XDG_CACHE_HOME', prevCache, true);
+    if (prevPath === null) GLib.unsetenv('PATH');
+    else GLib.setenv('PATH', prevPath, true);
+    removeDirRecursive(dir);
+  }
 }
 
 print('ALL SOLERACAPTURE SELF-CHECKS PASSED');
