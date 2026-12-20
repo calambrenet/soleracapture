@@ -59,18 +59,6 @@ msgid ""
 "  -h, --help               Show this help"
 msgstr ""
 
-#: src/cli/soleracapture-record.ts
-msgid "Unsupported format: {format}"
-msgstr ""
-
-#: src/cli/soleracapture-record.ts src/shared/core.ts
-msgid "Unknown option: {option}"
-msgstr ""
-
-#: src/cli/soleracapture-record.ts
-msgid "--window needs a window ID (see soleracapture-shot --list-windows)"
-msgstr ""
-
 #: src/cli/soleracapture-shot.ts
 msgid ""
 "Usage: soleracapture-shot [options]\n"
@@ -463,6 +451,22 @@ msgstr ""
 
 #: src/shared/core.ts
 msgid "--output needs a destination path"
+msgstr ""
+
+#: src/shared/core.ts
+msgid "Unknown option: {option}"
+msgstr ""
+
+#: src/shared/core.ts
+msgid "--window needs a window ID (see soleracapture-shot --list-windows)"
+msgstr ""
+
+#: src/shared/core.ts
+msgid "Unsupported format: {format}"
+msgstr ""
+
+#: src/shared/core.ts
+msgid "Invalid value for {option}: {value}"
 msgstr ""
 
 #: src/ui/editor/editorWindow.ts

@@ -137,6 +137,8 @@ export function isSoleraCliArgv(argv: readonly string[], homeDir: string = GLib.
   );
 }
 
+export type RecordFormat = 'mp4' | 'webm' | 'mkv' | 'gif' | 'webp' | 'apng';
+
 export interface ShotCliOptions {
   mode: 'region' | 'screen' | 'window' | 'list-windows' | 'color' | 'help';
   windowId: number;
@@ -145,6 +147,21 @@ export interface ShotCliOptions {
   pin: boolean;
   editor: boolean;
   outputPath: string | null;
+}
+
+export interface RecordCliOptions {
+  mode: 'region' | 'screen' | 'window' | 'help';
+  windowId: number;
+  format: RecordFormat;
+  fps: number;
+  duration: number;
+  audio: boolean;
+  mic: boolean;
+  micDevice: string;
+  cursor: boolean;
+  showClicks: boolean;
+  autostart: boolean;
+  output: string;
 }
 
 export function normalizeRect(
@@ -693,6 +710,87 @@ export function parseShotArgs(args: string[]): ShotCliOptions {
       i++;
     } else {
       throw new Error(fmt(_('Unknown option: {option}'), { option: arg }));
+    }
+  }
+  return opts;
+}
+
+const VALID_RECORD_FORMATS = new Set<RecordFormat>(['mp4', 'webm', 'mkv', 'gif', 'webp', 'apng']);
+
+export function parseRecordArgs(args: string[]): RecordCliOptions {
+  const opts: RecordCliOptions = {
+    mode: 'screen',
+    windowId: 0,
+    format: 'mp4',
+    fps: 30,
+    duration: 0,
+    audio: false,
+    mic: false,
+    micDevice: '',
+    cursor: true,
+    showClicks: true,
+    autostart: false,
+    output: '',
+  };
+
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '-h' || a === '--help') {
+      opts.mode = 'help';
+    } else if (a === '-r' || a === '--region') {
+      opts.mode = 'region';
+    } else if (a === '-s' || a === '--screen') {
+      opts.mode = 'screen';
+    } else if (a === '-w' || a === '--window') {
+      opts.mode = 'window';
+      const raw = args[++i] ?? '';
+      if (!/^\d+$/.test(raw) || Number(raw) <= 0)
+        throw new Error(_('--window needs a window ID (see soleracapture-shot --list-windows)'));
+      opts.windowId = Number(raw);
+    } else if (a === '-f' || a === '--format') {
+      const f = (args[++i] ?? '').toLowerCase() as RecordFormat;
+      if (!VALID_RECORD_FORMATS.has(f))
+        throw new Error(fmt(_('Unsupported format: {format}'), { format: f }));
+      opts.format = f;
+    } else if (a === '--fps') {
+      const raw = args[++i] ?? '';
+      const n = Number(raw);
+      if (!raw || !Number.isFinite(n) || n < 1 || n > 120)
+        throw new Error(fmt(_('Invalid value for {option}: {value}'), { option: a, value: raw }));
+      opts.fps = Math.round(n);
+    } else if (a === '-d' || a === '--duration') {
+      const raw = args[++i] ?? '';
+      const n = Number(raw);
+      if (!raw || !Number.isFinite(n) || n <= 0)
+        throw new Error(fmt(_('Invalid value for {option}: {value}'), { option: a, value: raw }));
+      opts.duration = n;
+    } else if (a === '--audio') {
+      opts.audio = true;
+    } else if (a === '--mic') {
+      opts.mic = true;
+    } else if (a === '--mic-device') {
+      const raw = args[++i] ?? '';
+      if (!raw)
+        throw new Error(fmt(_('Invalid value for {option}: {value}'), { option: a, value: raw }));
+      opts.micDevice = raw;
+      opts.mic = true;
+    } else if (a === '--cursor') {
+      opts.cursor = true;
+    } else if (a === '--no-cursor') {
+      opts.cursor = false;
+    } else if (a === '--show-clicks') {
+      opts.showClicks = true;
+    } else if (a === '--no-show-clicks') {
+      opts.showClicks = false;
+    } else if (a === '--autostart') {
+      opts.autostart = true;
+    } else if (a === '-o' || a === '--output') {
+      const raw = args[++i];
+      if (!raw)
+        throw new Error(_('--output needs a destination path'));
+      opts.output = raw;
+    } else {
+      throw new Error(fmt(_('Unknown option: {option}'), { option: a }));
     }
   }
   return opts;

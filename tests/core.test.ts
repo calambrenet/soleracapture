@@ -28,6 +28,7 @@ import {
   isSoleraCliArgv,
   mergeKeybindingBackup,
   normalizeRect,
+  parseRecordArgs,
   parseShotArgs,
   pruneStagingDir,
   rectsIntersect,
@@ -146,6 +147,45 @@ assertEq(
   { mode: 'region', windowId: 0, includeCursor: false, stdout: false, pin: false, editor: true, outputPath: null },
   'parseShotArgs region with editor',
 );
+
+// 6a. parseRecordArgs valid flags and invalid inputs
+assertEq(
+  parseRecordArgs(['-w', '7', '-f', 'GIF', '--fps', '15', '-d', '5', '--audio', '--mic-device', 'usb', '--no-cursor', '--no-show-clicks', '--autostart', '-o', '/tmp/a.gif']),
+  {
+    mode: 'window',
+    windowId: 7,
+    format: 'gif',
+    fps: 15,
+    duration: 5,
+    audio: true,
+    mic: true,
+    micDevice: 'usb',
+    cursor: false,
+    showClicks: false,
+    autostart: true,
+    output: '/tmp/a.gif',
+  },
+  'parseRecordArgs parses valid options',
+);
+for (const [label, argv] of [
+  ['non-numeric fps', ['--fps', 'abc']],
+  ['zero fps', ['--fps', '0']],
+  ['non-numeric duration', ['-d', 'abc']],
+  ['negative duration', ['-d', '-5']],
+  ['missing output', ['-o']],
+  ['missing window id', ['-w']],
+  ['non-numeric window id', ['-w', 'abc']],
+  ['bad format', ['-f', 'avi']],
+  ['missing mic device', ['--mic-device']],
+] as const) {
+  let failed = false;
+  try {
+    parseRecordArgs([...argv]);
+  } catch {
+    failed = true;
+  }
+  assertEq(failed, true, `parseRecordArgs rejects ${label}`);
+}
 
 // 6b. Phase 2 pin/thumbnail helpers
 assertEq(clampZoom(0.1), 0.25, 'clampZoom lower bound');

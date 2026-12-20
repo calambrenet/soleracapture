@@ -78,18 +78,6 @@ msgstr ""
 "  -o, --output <ruta>      Archivo de salida\n"
 "  -h, --help               Muestra esta ayuda"
 
-#: src/cli/soleracapture-record.ts
-msgid "Unsupported format: {format}"
-msgstr "Formato no soportado: {format}"
-
-#: src/cli/soleracapture-record.ts src/shared/core.ts
-msgid "Unknown option: {option}"
-msgstr "Opción desconocida: {option}"
-
-#: src/cli/soleracapture-record.ts
-msgid "--window needs a window ID (see soleracapture-shot --list-windows)"
-msgstr "--window requiere un ID de ventana (usa soleracapture-shot --list-windows)"
-
 #: src/cli/soleracapture-shot.ts
 msgid ""
 "Usage: soleracapture-shot [options]\n"
@@ -495,6 +483,22 @@ msgstr "Selector de color: {hex} · Clic/Enter: copiar · Esc: cancelar"
 #: src/shared/core.ts
 msgid "--output needs a destination path"
 msgstr "--output requiere una ruta de destino"
+
+#: src/shared/core.ts
+msgid "Unknown option: {option}"
+msgstr "Opción desconocida: {option}"
+
+#: src/shared/core.ts
+msgid "--window needs a window ID (see soleracapture-shot --list-windows)"
+msgstr "--window requiere un ID de ventana (usa soleracapture-shot --list-windows)"
+
+#: src/shared/core.ts
+msgid "Unsupported format: {format}"
+msgstr "Formato no soportado: {format}"
+
+#: src/shared/core.ts
+msgid "Invalid value for {option}: {value}"
+msgstr "Valor no válido para {option}: {value}"
 
 #: src/ui/editor/editorWindow.ts
 msgid "Select / Move (V)"

@@ -1,7 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gst from 'gi://Gst?version=1.0';
-import { getStagingDir, Rect } from '../../shared/core';
+import { getStagingDir, RecordFormat, Rect } from '../../shared/core';
 import { _, fmt } from '../../shared/i18n';
 import {
   getAnimationStagingName,
@@ -12,7 +12,7 @@ import {
   runSubprocessAsync,
 } from './finalize';
 
-export type RecordFormat = 'mp4' | 'webm' | 'mkv' | 'gif' | 'webp' | 'apng';
+export type { RecordFormat };
 
 export interface MicDevice {
   name: string;
@@ -150,7 +150,7 @@ async function transcodeAnimationAsync(
   if (!ffmpeg)
     throw new Error(_('ffmpeg is required to export GIF / WebP / APNG'));
 
-  const safeFps = Math.max(5, Math.min(30, fps));
+  const safeFps = Math.max(5, Math.min(30, Math.round(Number.isFinite(fps) && fps > 0 ? fps : 30)));
   let args: string[];
   if (format === 'gif') {
     args = [
