@@ -1,0 +1,191 @@
+name: Release Packages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Install build and test dependencies
+        run: |
+          pacman -Syu --noconfirm \
+            git \
+            gjs \
+            typescript \
+            esbuild \
+            glib2 \
+            gettext \
+            cairo \
+            gdk-pixbuf2 \
+            gtk4 \
+            gstreamer \
+            gst-plugins-base \
+            gst-plugins-good \
+            gst-plugins-bad \
+            gst-plugins-ugly \
+            ffmpeg \
+            libheif \
+            libsecret \
+            libsoup3 \
+            zip
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: meta
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "release" ]]; then
+            VERSION="${TAG#v}"
+          else
+            VERSION="$(gjs -c 'const GLib = imports.gi.GLib; const [, b] = GLib.file_get_contents("src/extension/metadata.json"); print(JSON.parse(new TextDecoder().decode(b))["version-name"]);')"
+            TAG="v${VERSION}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and run self-checks
+        run: |
+          ./scripts/build.sh
+          ./scripts/test.sh
+
+      - name: Stage neutral tree and extension ZIP
+        run: |
+          ./scripts/build.sh --no-typecheck --no-solera-defaults --destdir dist/stage
+          mkdir -p dist/out
+          (cd dist/soleracapture@soleralinux.org && zip -rq ../../dist/out/soleracapture@soleralinux.org.shell-extension.zip .)
+
+      - name: Upload staged files
+        uses: actions/upload-artifact@v4
+        with:
+          name: staged-build
+          path: |
+            dist/stage
+            dist/out/soleracapture@soleralinux.org.shell-extension.zip
+            LICENSE
+            packaging/nfpm
+
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      NFPM_VERSION: 2.49.2
+    steps:
+      - name: Download staged build
+        uses: actions/download-artifact@v4
+        with:
+          name: staged-build
+
+      - name: Install nFPM
+        run: |
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin nfpm
+
+      - name: Build distro packages
+        run: |
+          chmod 0755 dist/stage/usr/bin/*
+          mkdir -p dist/out
+          nfpm package -f packaging/nfpm/nfpm.yaml -p deb \
+            -t "dist/out/soleracapture_${VERSION}_all.deb"
+          nfpm package -f packaging/nfpm/nfpm.yaml -p rpm \
+            -t "dist/out/soleracapture-${VERSION}-1.fedora.noarch.rpm"
+          nfpm package -f packaging/nfpm/opensuse.yaml -p rpm \
+            -t "dist/out/soleracapture-${VERSION}-1.opensuse.noarch.rpm"
+          nfpm package -f packaging/nfpm/nfpm.yaml -p archlinux \
+            -t "dist/out/soleracapture-${VERSION}-1-any.pkg.tar.zst"
+          (cd dist/out && sha256sum * > SHA256SUMS.txt)
+          ls -lh dist/out
+
+      - name: Upload release packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-packages
+          path: dist/out
+
+  verify-deb:
+    needs: package
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: pkgs
+      - name: Check dependencies on Ubuntu
+        run: |
+          apt-get update
+          apt-get install -s ./pkgs/soleracapture_*_all.deb
+
+  verify-fedora:
+    needs: package
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: pkgs
+      - name: Check dependencies on Fedora
+        run: |
+          dnf install -y --setopt=tsflags=test ./pkgs/soleracapture-*.fedora.noarch.rpm
+
+  verify-opensuse:
+    needs: package
+    runs-on: ubuntu-latest
+    container:
+      image: opensuse/tumbleweed:latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: pkgs
+      - name: Check dependencies on openSUSE
+        run: |
+          zypper --non-interactive refresh
+          zypper --non-interactive install --dry-run --allow-unsigned-rpm ./pkgs/soleracapture-*.opensuse.noarch.rpm
+
+  verify-arch:
+    needs: package
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: pkgs
+      - name: Check dependencies on Arch Linux
+        run: |
+          pacman -Sy --noconfirm
+          pacman -U --print ./pkgs/soleracapture-*-any.pkg.tar.zst
+
+  publish:
+    if: github.event_name == 'release'
+    needs: [build, package, verify-deb, verify-fedora, verify-opensuse, verify-arch]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: pkgs
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          gh release upload "$TAG" pkgs/* --clobber

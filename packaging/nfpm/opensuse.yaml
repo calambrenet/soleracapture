@@ -1,0 +1,53 @@
+name: soleracapture
+arch: all
+platform: linux
+version: "${VERSION}"
+release: 1
+maintainer: "José Luis Castro <https://github.com/calambrenet>"
+description: |
+  Instant screenshots, occluded window capture, annotation editor, Live Text OCR,
+  scrolling capture, and screen recording for GNOME Shell 51+ (Wayland).
+vendor: "Solera Linux"
+homepage: "https://github.com/calambrenet/soleracapture"
+license: "GPL-3.0-or-later"
+
+contents:
+  - src: dist/stage/usr/bin/
+    dst: /usr/bin
+    type: tree
+    file_info:
+      mode: 0755
+  - src: dist/stage/usr/share/
+    dst: /usr/share
+    type: tree
+  - src: LICENSE
+    dst: /usr/share/licenses/soleracapture/LICENSE
+    file_info:
+      mode: 0644
+
+depends:
+  - gnome-shell
+  - gjs
+  - typelib-1_0-Gtk-4_0
+  - typelib-1_0-Adw-1
+  - typelib-1_0-GdkPixbuf-2_0
+  - typelib-1_0-Soup-3_0
+  - typelib-1_0-Secret-1
+  - typelib-1_0-Gst-1_0
+  - pipewire
+  - pipewire-pulseaudio
+  - pulseaudio-utils
+  - gstreamer-plugin-pipewire
+  - gstreamer
+  - gstreamer-plugins-base
+  - gstreamer-plugins-good
+  - gstreamer-plugins-bad
+  - /usr/bin/ffmpeg
+
+recommends:
+  - gstreamer-plugins-ugly
+  - gstreamer-plugins-libav
+  - tesseract-ocr
+  - tesseract-ocr-traineddata-spa
+  - tesseract-ocr-traineddata-eng
+  - heif-examples

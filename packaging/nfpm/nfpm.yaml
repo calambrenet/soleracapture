@@ -1,0 +1,104 @@
+name: soleracapture
+arch: all
+platform: linux
+version: "${VERSION}"
+release: 1
+section: graphics
+priority: optional
+maintainer: "José Luis Castro <https://github.com/calambrenet>"
+description: |
+  Instant screenshots, occluded window capture, annotation editor, Live Text OCR,
+  scrolling capture, and screen recording for GNOME Shell 51+ (Wayland).
+vendor: "Solera Linux"
+homepage: "https://github.com/calambrenet/soleracapture"
+license: "GPL-3.0-or-later"
+
+contents:
+  - src: dist/stage/usr/bin/
+    dst: /usr/bin
+    type: tree
+    file_info:
+      mode: 0755
+  - src: dist/stage/usr/share/
+    dst: /usr/share
+    type: tree
+  - src: LICENSE
+    dst: /usr/share/licenses/soleracapture/LICENSE
+    file_info:
+      mode: 0644
+
+overrides:
+  deb:
+    depends:
+      - gnome-shell
+      - gjs
+      - gir1.2-gtk-4.0
+      - gir1.2-adw-1
+      - gir1.2-gdkpixbuf-2.0
+      - gir1.2-soup-3.0
+      - gir1.2-secret-1
+      - gir1.2-gstreamer-1.0
+      - gir1.2-gst-plugins-base-1.0
+      - pipewire
+      - pipewire-pulse
+      - pulseaudio-utils
+      - gstreamer1.0-pipewire
+      - gstreamer1.0-plugins-base
+      - gstreamer1.0-plugins-good
+      - gstreamer1.0-plugins-bad
+      - gstreamer1.0-plugins-ugly
+      - gstreamer1.0-libav
+      - ffmpeg
+    recommends:
+      - tesseract-ocr
+      - tesseract-ocr-spa
+      - tesseract-ocr-eng
+      - libheif-examples
+
+  # Fedora RPM (openSUSE uses packaging/nfpm/opensuse.yaml because typelib/gstreamer names differ)
+  rpm:
+    depends:
+      - gnome-shell
+      - gjs
+      - gtk4
+      - libadwaita
+      - gdk-pixbuf2
+      - libsoup3
+      - libsecret
+      - pipewire
+      - pipewire-pulseaudio
+      - pulseaudio-utils
+      - pipewire-gstreamer
+      - gstreamer1
+      - gstreamer1-plugins-base
+      - gstreamer1-plugins-good
+      - gstreamer1-plugins-bad-free
+      - gstreamer1-plugins-ugly-free
+      - /usr/bin/ffmpeg
+    recommends:
+      - tesseract
+      - tesseract-langpack-spa
+      - tesseract-langpack-eng
+      - libheif-tools
+
+  archlinux:
+    depends:
+      - gnome-shell>=51
+      - gjs>=1.90
+      - gtk4
+      - libadwaita
+      - cairo
+      - gdk-pixbuf2
+      - libsoup3
+      - libsecret
+      - pipewire
+      - pipewire-pulse
+      - libpulse
+      - gstreamer
+      - gst-plugins-base
+      - gst-plugins-good
+      - gst-plugins-bad
+      - gst-plugins-ugly
+      - gst-libav
+      - gst-plugin-pipewire
+      - ffmpeg

@@ -12,12 +12,14 @@ TSC="${TSC:-$(command -v tsc || echo /home/linuxbrew/.linuxbrew/bin/tsc)}"
 
 NO_TYPECHECK=0
 DO_INSTALL=0
+SOLERA_DEFAULTS=1
 DESTDIR=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-typecheck) NO_TYPECHECK=1; shift ;;
     --install) DO_INSTALL=1; shift ;;
+    --no-solera-defaults) SOLERA_DEFAULTS=0; shift ;;
     --destdir) DESTDIR="${2:?--destdir requires a path}"; shift 2 ;;
     *) echo "Unknown flag: $1" >&2; exit 1 ;;
   esac
@@ -102,13 +104,17 @@ if [[ -n "$DESTDIR" ]]; then
   SYS_APPS="$DESTDIR/usr/share/applications"
   mkdir -p "$SYS_EXT" "$SYS_BIN" "$SYS_SCHEMAS" "$SYS_APPS"
   cp -r "$DIST_EXT/." "$SYS_EXT/"
-  apply_solera_defaults "$SYS_EXT/schemas"
+  if [[ "$SOLERA_DEFAULTS" -eq 1 ]]; then
+    apply_solera_defaults "$SYS_EXT/schemas"
+  fi
   install -m 0755 "$DIST_BIN/soleracapture-shot" "$SYS_BIN/soleracapture-shot"
   install -m 0755 "$DIST_BIN/soleracapture-ocr" "$SYS_BIN/soleracapture-ocr"
   install -m 0755 "$DIST_BIN/soleracapture-record" "$SYS_BIN/soleracapture-record"
   install -m 0755 "$DIST_BIN/soleracapture-ui" "$SYS_BIN/soleracapture-ui"
   install -m 0644 "$ROOT/data/schemas/org.gnome.shell.extensions.soleracapture.gschema.xml" "$SYS_SCHEMAS/"
-  install -m 0644 "$ROOT/data/schemas/solera.gschema.override" "$SYS_SCHEMAS/20_soleracapture.gschema.override"
+  if [[ "$SOLERA_DEFAULTS" -eq 1 ]]; then
+    install -m 0644 "$ROOT/data/schemas/solera.gschema.override" "$SYS_SCHEMAS/20_soleracapture.gschema.override"
+  fi
   install -m 0644 "$ROOT/data/applications/org.soleralinux.Capture.desktop" "$SYS_APPS/"
   echo "Staged system package -> $DESTDIR"
 fi
