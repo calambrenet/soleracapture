@@ -7,6 +7,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 import {
   DBUS_NAME,
   DBUS_PATH,
+  ensureUniquePath,
   findPrimaryMonitorIndex,
   formatFilename,
   formatRecordClock,
@@ -197,7 +198,7 @@ function getRecordingsDir(): string {
 
 function defaultRecordPath(format: RecordFormat): string {
   const base = formatFilename(`SoleraRecord_%Y-%m-%d_%H-%M-%S.png`).replace(/\.png$/, `.${format}`);
-  return GLib.build_filenamev([getRecordingsDir(), base]);
+  return ensureUniquePath(GLib.build_filenamev([getRecordingsDir(), base]));
 }
 
 async function recoverAndNotify(outputPath: string): Promise<void> {
