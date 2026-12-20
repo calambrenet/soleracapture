@@ -32,12 +32,6 @@
     margin-right: 6px;
 }
 
-.soleracapture-window-box {
-    border: 2px solid #f59e0b;
-    background-color: rgba(245, 158, 11, 0.12);
-    border-radius: 8px;
-}
-
 .soleracapture-dim {
     background-color: rgba(0, 0, 0, 0.42);
 }
