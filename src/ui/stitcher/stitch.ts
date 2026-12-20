@@ -202,21 +202,28 @@ export function stitchFramesToPng(
   const outSurface = new Cairo.ImageSurface(Cairo.Format.ARGB32, width, totalHeight);
   const cr = new Cairo.Context(outSurface);
 
-  for (const p of placements) {
-    const surf = Cairo.ImageSurface.createFromPNG(p.path);
-    // Keep a sticky header only on the topmost frame and a sticky footer only on the last one
-    const top = p.y === minY ? 0 : staticTop;
-    const bottom = p.y === lastY ? 0 : staticBottom;
-    cr.save();
-    cr.rectangle(0, p.y - minY + top, width, height - top - bottom);
-    cr.clip();
-    cr.setSourceSurface(surf, 0, p.y - minY);
-    cr.paint();
-    cr.restore();
+  try {
+    for (const p of placements) {
+      const surf = Cairo.ImageSurface.createFromPNG(p.path);
+      try {
+        // Keep a sticky header only on the topmost frame and a sticky footer only on the last one
+        const top = p.y === minY ? 0 : staticTop;
+        const bottom = p.y === lastY ? 0 : staticBottom;
+        cr.save();
+        cr.rectangle(0, p.y - minY + top, width, height - top - bottom);
+        cr.clip();
+        cr.setSourceSurface(surf, 0, p.y - minY);
+        cr.paint();
+        cr.restore();
+      } finally {
+        surf.finish();
+      }
+    }
+    cr.$dispose();
+    saveSurfacePng(outSurface, outPath);
+  } finally {
+    outSurface.finish();
   }
-  cr.$dispose();
-
-  saveSurfacePng(outSurface, outPath);
 
   return {
     path: outPath,
