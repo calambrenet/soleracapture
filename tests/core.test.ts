@@ -605,8 +605,14 @@ const thrownBy = (fn: () => unknown): string => {
   assertEq([read(target), read(`${dir}/a/b/shot_1.png`)], ['one', 'two'], 'both captures are kept');
   const failed = await atomicWriteBytesAsync(`${dir}/file/shot.png`, new Uint8Array(1)).catch(() => 'rejected');
   assertEq(failed, 'rejected', 'an unusable folder is reported');
-  for (const sub of ['a/b', 'a', ''])
-    removeDirRecursive(`${dir}/${sub}`);
+  // Symlinks to external directories must be unlinked without touching the target
+  const external = GLib.dir_make_tmp('sc-symlink-target-XXXXXX');
+  GLib.file_set_contents(`${external}/keep.txt`, 'ok');
+  Gio.File.new_for_path(`${dir}/a/link`).make_symbolic_link(external, null);
+  removeDirRecursive(dir);
+  assertEq(GLib.file_test(dir, GLib.FileTest.EXISTS), false, 'removeDirRecursive deletes nested directories');
+  assertEq(GLib.file_test(`${external}/keep.txt`, GLib.FileTest.EXISTS), true, 'removeDirRecursive never follows symlinks');
+  removeDirRecursive(external);
 }
 
 // 22. A filled rectangle hides what is below

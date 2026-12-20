@@ -25,9 +25,6 @@ try {
       throw new Error(`FAIL [CLI help in ${language}]: got ${JSON.stringify(output.slice(0, 80))}`);
   }
 } finally {
-  Gio.File.new_for_path(`${extensions}/${uuid}`).delete(null);
-  Gio.File.new_for_path(extensions).delete(null);
-  Gio.File.new_for_path(`${dataDir}/gnome-shell`).delete(null);
   removeDirRecursive(dataDir);
 }
 print('ALL I18N CHECKS PASSED');

@@ -535,11 +535,23 @@ export function removeDirRecursive(dirPath: string): void {
     const dir = Gio.File.new_for_path(dirPath);
     if (!dir.query_exists(null))
       return;
-    const en = dir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
-    let info: any;
-    while ((info = en.next_file(null)) !== null)
-      dir.get_child(info.get_name()).delete(null);
-    en.close(null);
+    const en = dir.enumerate_children(
+      'standard::name,standard::type',
+      Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
+      null,
+    );
+    try {
+      let info: any;
+      while ((info = en.next_file(null)) !== null) {
+        const child = dir.get_child(info.get_name());
+        if (info.get_file_type() === Gio.FileType.DIRECTORY)
+          removeDirRecursive(child.get_path());
+        else
+          child.delete(null);
+      }
+    } finally {
+      en.close(null);
+    }
     dir.delete(null);
   } catch {}
 }
