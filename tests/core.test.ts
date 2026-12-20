@@ -230,6 +230,20 @@ assertEq(parsedOcr.words.length, 3, 'parseTesseractTsv extracts 3 word boxes');
 assertEq([parsedOcr.words[0].x, parsedOcr.words[0].y], [10, 20], 'parseTesseractTsv preserves coords');
 const selWords = selectWordsInRect(parsedOcr.words, 0, 15, 160, 40);
 assertEq(formatSelectedWords(selWords), 'Solera Linux', 'Live Text selects only words in dragged box');
+// Mixed font heights across close lines must produce the same reading order regardless of input order
+const mixedWords = [
+  { text: 'right1', x: 200, y: 10, width: 40, height: 12, conf: 95 },
+  { text: 'mid', x: 100, y: 14, width: 40, height: 20, conf: 95 },
+  { text: 'left2', x: 10, y: 22, width: 40, height: 12, conf: 95 },
+];
+const expectedMixed = 'mid right1\nleft2';
+for (const perm of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+  assertEq(
+    formatSelectedWords(perm.map(i => mixedWords[i])),
+    expectedMixed,
+    `formatSelectedWords order is transitive (${perm.join(',')})`,
+  );
+}
 
 // 10. Phase 4 Scroll Capture vertical stitcher (2 frames shifted by 60px)
 const makeStripedFrame = (path: string, scrollOffset: number) => {

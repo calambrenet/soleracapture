@@ -249,23 +249,19 @@ export function selectWordsInRect(
 export function formatSelectedWords(words: OcrWord[]): string {
   if (words.length === 0)
     return '';
-  const sorted = [...words].sort((a, b) =>
-    Math.abs(a.y - b.y) > Math.max(a.height, b.height) * 0.5 ? a.y - b.y : a.x - b.x,
-  );
-  const lines: string[][] = [];
-  let curLine: OcrWord[] = [];
-  for (const w of sorted) {
-    const prev = curLine[curLine.length - 1];
-    if (prev && Math.abs(w.y - prev.y) > Math.max(w.height, prev.height) * 0.6) {
-      lines.push(curLine.map(item => item.text));
-      curLine = [w];
-    } else {
-      curLine.push(w);
-    }
+  const byY = [...words].sort((a, b) => a.y - b.y || a.x - b.x);
+  const lines: OcrWord[][] = [];
+  for (const w of byY) {
+    const cur = lines[lines.length - 1];
+    const anchor = cur?.[0];
+    if (anchor && Math.abs(w.y - anchor.y) <= Math.max(w.height, anchor.height) * 0.6)
+      cur.push(w);
+    else
+      lines.push([w]);
   }
-  if (curLine.length > 0)
-    lines.push(curLine.map(item => item.text));
-  return lines.map(l => l.join(' ')).join('\n');
+  return lines
+    .map(line => line.sort((a, b) => a.x - b.x).map(w => w.text).join(' '))
+    .join('\n');
 }
 
 export async function runOcrAsync(imagePath: string, config?: Partial<OcrConfig>): Promise<OcrResult> {
