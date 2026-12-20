@@ -8,6 +8,7 @@ import {
   DBUS_NAME,
   DBUS_PATH,
   ensureUniquePath,
+  errorMessage,
   findPrimaryMonitorIndex,
   formatFilename,
   formatRecordClock,
@@ -680,7 +681,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
           }
         })
         .catch(err => {
-          const msg = err instanceof Error ? err.message : String(err);
+          const msg = errorMessage(err);
           sendDesktopNotification(_('SoleraCapture — Recording error'), msg, 'dialog-error-symbolic');
           printerr(`SoleraCapture record stop: ${msg}`);
         })
@@ -733,7 +734,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
           starting = false;
           recorder = null;
           panel.detach();
-          statusLabel.set_label(`Error: ${err instanceof Error ? err.message : String(err)}`);
+          statusLabel.set_label(`Error: ${errorMessage(err)}`);
           restoreSetupUi();
           win.set_visible(true);
           win.present();

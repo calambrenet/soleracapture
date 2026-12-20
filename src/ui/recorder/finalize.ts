@@ -1,6 +1,6 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import { ensureUniquePath, formatFilename } from '../../shared/core';
+import { deleteFileQuietly, ensureUniquePath, formatFilename } from '../../shared/core';
 import { _, fmt } from '../../shared/i18n';
 
 // "<output>.<pid>[.recover].part.mkv": the pid tells a live recording from an interrupted one
@@ -26,12 +26,6 @@ export function getFileSize(path: string): number {
   } catch {
     return 0;
   }
-}
-
-function deleteIfExists(path: string): void {
-  try {
-    Gio.File.new_for_path(path).delete(null);
-  } catch {}
 }
 
 export function runSubprocessAsync(args: string[]): Promise<{ ok: boolean; stderr: string }> {
@@ -91,7 +85,7 @@ export async function remuxMkvToMp4(inputMkv: string, outputPath: string): Promi
     partial,
   ]);
   if (!ok || getFileSize(partial) === 0) {
-    deleteIfExists(partial);
+    deleteFileQuietly(partial);
     throw new Error(
       fmt(_('ffmpeg could not finish the MP4 (original kept at {path}): {details}'), {
         path: inputMkv,
@@ -138,7 +132,7 @@ export function recoverInterruptedAnimations(
       continue;
     const path = GLib.build_filenamev([stagingDir, name]);
     if (getFileSize(path) === 0) {
-      deleteIfExists(path);
+      deleteFileQuietly(path);
       continue;
     }
     const base = formatFilename('SoleraRecord_%Y-%m-%d_%H-%M-%S', new Date(Number(match[1]))).replace(/\.png$/, '.mkv');
@@ -167,7 +161,7 @@ export async function recoverInterruptedRecordings(
     if (!parsed || isAlive(parsed.pid))
       continue;
     // Half-written MP4 from a remux that was cut short
-    deleteIfExists(path.replace(/\.mkv$/, '.mp4'));
+    deleteFileQuietly(path.replace(/\.mkv$/, '.mp4'));
     if (getFileSize(path) === 0) {
       Gio.File.new_for_path(path).delete(null);
       continue;

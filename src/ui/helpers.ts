@@ -93,12 +93,6 @@ export function defaultSavePath(template?: string): string {
   );
 }
 
-export function deleteFileQuietly(path: string): void {
-  try {
-    Gio.File.new_for_path(path).delete(null);
-  } catch {}
-}
-
 export function sendDesktopNotification(title: string, body: string, icon = 'camera-video-symbolic'): void {
   try {
     Gio.DBus.session.call_sync(

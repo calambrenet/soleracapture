@@ -5,6 +5,7 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import {
   createShmTempPath,
+  deleteFileQuietly,
   errorMessage,
   normalizeRect,
   Rect,
@@ -14,7 +15,6 @@ import { _, N_, fmt } from '../../shared/i18n';
 import {
   copyTextureToClipboard,
   defaultSavePath,
-  deleteFileQuietly,
   installUiCss,
   notifySavedFile,
   spawnUi,

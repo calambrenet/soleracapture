@@ -2,7 +2,14 @@ import Cairo from 'cairo';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as system from 'system';
-import { clearOcrCache, createShmTempPath, DBUS_NAME, DBUS_PATH } from '../shared/core';
+import {
+  clearOcrCache,
+  createShmTempPath,
+  DBUS_NAME,
+  DBUS_PATH,
+  deleteFileQuietly,
+  errorMessage,
+} from '../shared/core';
 import { _, bindUiTranslations, fmt, N_ } from '../shared/i18n';
 import { getOcrCacheStats, runOcrAsync } from '../ui/ocr/engine';
 
@@ -81,11 +88,8 @@ async function main(): Promise<void> {
         text: res.text,
       }, null, 2));
     } finally {
-      if (!customImg) {
-        try {
-          Gio.File.new_for_path(target).delete(null);
-        } catch {}
-      }
+      if (!customImg)
+        deleteFileQuietly(target);
     }
     return;
   }
@@ -104,17 +108,14 @@ async function main(): Promise<void> {
     else
       print(res.text);
   } finally {
-    if (fromRegion) {
-      try {
-        Gio.File.new_for_path(target).delete(null);
-      } catch {}
-    }
+    if (fromRegion)
+      deleteFileQuietly(target);
   }
 }
 
 try {
   await main();
 } catch (err) {
-  printerr(`soleracapture-ocr: ${err instanceof Error ? err.message : String(err)}`);
+  printerr(`soleracapture-ocr: ${errorMessage(err)}`);
   system.exit(1);
 }

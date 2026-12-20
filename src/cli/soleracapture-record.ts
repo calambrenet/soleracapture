@@ -1,7 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as system from 'system';
-import { DBUS_NAME, DBUS_PATH, parseRecordArgs, resolveUiBinary } from '../shared/core';
+import { DBUS_NAME, DBUS_PATH, errorMessage, parseRecordArgs, resolveUiBinary } from '../shared/core';
 import { _, bindUiTranslations, N_ } from '../shared/i18n';
 
 const USAGE = N_(`Usage: soleracapture-record [options]
@@ -89,6 +89,6 @@ function main(): void {
 try {
   main();
 } catch (err) {
-  printerr(`soleracapture-record: ${err instanceof Error ? err.message : String(err)}`);
+  printerr(`soleracapture-record: ${errorMessage(err)}`);
   system.exit(1);
 }

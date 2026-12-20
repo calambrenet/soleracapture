@@ -3,12 +3,11 @@ import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
-import { createShmTempPath, THUMB_WINDOW_PREFIX } from '../shared/core';
+import { createShmTempPath, deleteFileQuietly, THUMB_WINDOW_PREFIX } from '../shared/core';
 import { _ } from '../shared/i18n';
 import {
   attachFileDragSource,
   copyTextureToClipboard,
-  deleteFileQuietly,
   installUiCss,
   spawnUi,
 } from './helpers';

@@ -8,6 +8,7 @@ import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {
   atomicWriteBytesAsync,
   createShmTempPath,
+  deleteFileQuietly,
   ensureUniquePathAsync,
   errorMessage,
   expandHomeDir,
@@ -377,11 +378,8 @@ export async function deliverCapture(
   if (uiBin && GLib.file_test(uiBin, GLib.FileTest.IS_EXECUTABLE)) {
     const thumbPath = savedPath || (await atomicWriteBytesAsync(createShmTempPath('soleracapture-thumb'), pngBytes));
     if (!isEnabled()) {
-      if (!savedPath) {
-        try {
-          Gio.File.new_for_path(thumbPath).delete(null);
-        } catch {}
-      }
+      if (!savedPath)
+        deleteFileQuietly(thumbPath);
       return savedPath || (copied ? 'clipboard' : '');
     }
     const args = [

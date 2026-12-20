@@ -5,6 +5,8 @@ import {
   atomicWriteBytes,
   DBUS_NAME,
   DBUS_PATH,
+  deleteFileQuietly,
+  errorMessage,
   parseShotArgs,
   resolveUiBinary,
 } from '../shared/core';
@@ -92,9 +94,7 @@ function main(): void {
       const [ok, contents] = Gio.File.new_for_path(path).load_contents(null);
       if (ok)
         atomicWriteBytes(opts.outputPath, contents);
-      try {
-        Gio.File.new_for_path(path).delete(null);
-      } catch {}
+      deleteFileQuietly(path);
       Gio.Subprocess.new([uiBin, uiFlag, opts.outputPath], Gio.SubprocessFlags.NONE);
       print(opts.outputPath);
     } else {
@@ -121,15 +121,13 @@ function main(): void {
       print(opts.outputPath);
     }
   } finally {
-    try {
-      tempFile.delete(null);
-    } catch {}
+    deleteFileQuietly(path);
   }
 }
 
 try {
   main();
 } catch (err) {
-  printerr(`soleracapture-shot: ${err instanceof Error ? err.message : String(err)}`);
+  printerr(`soleracapture-shot: ${errorMessage(err)}`);
   system.exit(1);
 }

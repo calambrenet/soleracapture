@@ -1,9 +1,8 @@
 import Cairo from 'cairo';
 import Gdk from 'gi://Gdk?version=4.0';
 import GdkPixbuf from 'gi://GdkPixbuf';
-import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import { atomicWriteBytes, createShmTempPath } from '../../shared/core';
+import { atomicWriteBytes, createShmTempPath, deleteFileQuietly } from '../../shared/core';
 import { _ } from '../../shared/i18n';
 import {
   Annotation,
@@ -24,9 +23,7 @@ export function loadImageSurface(imagePath: string): any {
     pixbuf.savev(tmp, 'png', [], []);
     return Cairo.ImageSurface.createFromPNG(tmp);
   } finally {
-    try {
-      Gio.File.new_for_path(tmp).delete(null);
-    } catch {}
+    deleteFileQuietly(tmp);
   }
 }
 

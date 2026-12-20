@@ -2,7 +2,8 @@ import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk?version=4.0';
-import { deleteFileQuietly, installUiCss } from '../helpers';
+import { deleteFileQuietly, errorMessage } from '../../shared/core';
+import { installUiCss } from '../helpers';
 import { loadImageSurface } from '../editor/render';
 import { OcrResult, runOcrAsync } from './engine';
 import { _, fmt } from '../../shared/i18n';
@@ -166,7 +167,7 @@ export function runOcrApp(opts: OcrWindowOptions): number {
         if (closed)
           return;
         statusLabel.set_label(_('OCR error'));
-        textView.get_buffer().set_text(`Error: ${err instanceof Error ? err.message : String(err)}`, -1);
+        textView.get_buffer().set_text(`Error: ${errorMessage(err)}`, -1);
       });
   });
 

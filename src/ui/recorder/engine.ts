@@ -1,7 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gst from 'gi://Gst?version=1.0';
-import { getStagingDir, RecordFormat, Rect } from '../../shared/core';
+import { deleteFileQuietly, getStagingDir, RecordFormat, Rect } from '../../shared/core';
 import { _, fmt } from '../../shared/i18n';
 import {
   getAnimationStagingName,
@@ -403,13 +403,13 @@ export class ScreenRecorder {
 
     const writtenPath = this.stagingMkvPath || this.opts.outputPath;
     if (discard) {
-      this.deleteQuietly(writtenPath);
+      deleteFileQuietly(writtenPath);
       return '';
     }
 
     const writtenSize = getFileSize(writtenPath);
     if (writtenSize === 0) {
-      this.deleteQuietly(writtenPath);
+      deleteFileQuietly(writtenPath);
       throw new Error(
         this.busError ||
           (outcome === 'timeout'
@@ -431,7 +431,7 @@ export class ScreenRecorder {
       await transcodeAnimationAsync(writtenPath, this.opts.outputPath, this.opts.format, this.opts.fps);
       if (getFileSize(this.opts.outputPath) === 0)
         throw new Error(fmt(_('The exported file is empty (original kept at {path})'), { path: writtenPath }));
-      this.deleteQuietly(writtenPath);
+      deleteFileQuietly(writtenPath);
     }
 
     return this.opts.outputPath;
@@ -605,13 +605,5 @@ export class ScreenRecorder {
       } catch {}
       this.sessionPath = null;
     }
-  }
-
-  private deleteQuietly(path: string | null): void {
-    if (!path)
-      return;
-    try {
-      Gio.File.new_for_path(path).delete(null);
-    } catch {}
   }
 }

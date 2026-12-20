@@ -5,6 +5,7 @@ import {
   DBUS_IFACE_XML,
   DBUS_NAME,
   DBUS_PATH,
+  errorMessage,
   isSoleraCliArgv,
   MonitorInfo,
   Rect,
@@ -118,10 +119,7 @@ export class CaptureDBusService {
             invocation.return_value(new GLib.Variant('(iiii)', [r.x, r.y, r.width, r.height]));
           })
           .catch(err =>
-            invocation.return_dbus_error(
-              `${DBUS_NAME}.Error`,
-              err instanceof Error ? err.message : String(err),
-            ),
+            invocation.return_dbus_error(`${DBUS_NAME}.Error`, errorMessage(err)),
           );
       },
       GetStageSize: (): [number, number] => this.backend.getStageSize(),
@@ -224,10 +222,7 @@ export class CaptureDBusService {
         invocation.return_value(new GLib.Variant('(s)', [result]));
       })
       .catch(err =>
-        invocation.return_dbus_error(
-          `${DBUS_NAME}.Error`,
-          err instanceof Error ? err.message : String(err),
-        ),
+        invocation.return_dbus_error(`${DBUS_NAME}.Error`, errorMessage(err)),
       );
   }
 }

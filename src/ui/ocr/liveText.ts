@@ -7,6 +7,7 @@ import {
   runOcrAsync,
   selectWordsInRect,
 } from './engine';
+import { errorMessage } from '../../shared/core';
 import { _, fmt } from '../../shared/i18n';
 
 export interface LiveTextController {
@@ -161,7 +162,7 @@ export function createLiveTextOverlay(
       })
       .catch(err => {
         loading = false;
-        onFeedback(err instanceof Error ? err.message : String(err));
+        onFeedback(errorMessage(err));
       });
   };
 

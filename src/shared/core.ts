@@ -547,6 +547,14 @@ export function clearOcrCache(): number {
   return removed;
 }
 
+export function deleteFileQuietly(path: string | null | undefined): void {
+  if (!path)
+    return;
+  try {
+    Gio.File.new_for_path(path).delete(null);
+  } catch {}
+}
+
 export function removeDirRecursive(dirPath: string): void {
   try {
     const dir = Gio.File.new_for_path(dirPath);

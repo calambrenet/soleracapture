@@ -7,6 +7,7 @@ import {
   clampOpacity,
   clampZoom,
   createShmTempPath,
+  deleteFileQuietly,
   PIN_WINDOW_PREFIX,
 } from '../shared/core';
 import { _, fmt } from '../shared/i18n';
@@ -14,7 +15,6 @@ import {
   attachFileDragSource,
   copyTextureToClipboard,
   defaultSavePath,
-  deleteFileQuietly,
   installUiCss,
   notifySavedFile,
   spawnUi,
