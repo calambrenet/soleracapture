@@ -256,6 +256,10 @@ msgid "Esc to cancel · Backspace to disable the shortcut"
 msgstr "Esc para cancelar · Retroceso para desactivar el atajo"
 
 #: src/extension/prefs.ts
+msgid "Screenshots, annotations, OCR, scrolling capture, and screen recording for GNOME Shell."
+msgstr "Capturas, anotaciones, OCR, capturas con scroll y grabación de pantalla para GNOME Shell."
+
+#: src/extension/prefs.ts
 msgid "Capture and saving"
 msgstr "Captura y guardado"
 
@@ -419,6 +423,10 @@ msgstr "Usar los atajos sugeridos (Impr Pant)"
 msgid "Replaces GNOME's own screenshot shortcuts. They are restored when you turn this off."
 msgstr "Sustituye los atajos de captura de GNOME. Se restauran al desactivarlo."
 
+#: src/extension/prefs.ts
+msgid "About SoleraCapture"
+msgstr "Acerca de SoleraCapture"
+
 #: src/extension/scrollCapture.ts
 msgid "Finish"
 msgstr "Finalizar"
@@ -565,14 +573,6 @@ msgid "Toggle pixelated mosaic / soft blur (G tool)"
 msgstr "Alternar Mosaico pixelado / Blur suave (herramienta G)"
 
 #: src/ui/editor/editorWindow.ts
-msgid "Undo (Ctrl+Z)"
-msgstr "Deshacer (Ctrl+Z)"
-
-#: src/ui/editor/editorWindow.ts
-msgid "Redo (Ctrl+Shift+Z)"
-msgstr "Rehacer (Ctrl+Shift+Z)"
-
-#: src/ui/editor/editorWindow.ts
 msgid "No watermark"
 msgstr "Sin marca de agua"
 
@@ -597,6 +597,18 @@ msgid "Watermark"
 msgstr "Marca de agua"
 
 #: src/ui/editor/editorWindow.ts
+msgid "Text + Enter…"
+msgstr "Texto + Enter…"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Undo (Ctrl+Z)"
+msgstr "Deshacer (Ctrl+Z)"
+
+#: src/ui/editor/editorWindow.ts
+msgid "Redo (Ctrl+Shift+Z)"
+msgstr "Rehacer (Ctrl+Shift+Z)"
+
+#: src/ui/editor/editorWindow.ts
 msgid "Export format (PNG / HEIC / AVIF)"
 msgstr "Formato de exportación (PNG / HEIC / AVIF)"
 
@@ -615,10 +627,6 @@ msgstr "Guardar"
 #: src/ui/editor/editorWindow.ts
 msgid "Save (Ctrl+S)"
 msgstr "Guardar (Ctrl+S)"
-
-#: src/ui/editor/editorWindow.ts
-msgid "Text + Enter…"
-msgstr "Texto + Enter…"
 
 #: src/ui/editor/editorWindow.ts
 msgid "Edited image copied to the clipboard"
@@ -873,18 +881,6 @@ msgid "Interrupted recording kept as MKV: {file}"
 msgstr "Grabación interrumpida conservada como MKV: {file}"
 
 #: src/ui/recorder/recordBar.ts
-msgid "System microphone (default)"
-msgstr "Micrófono del sistema (predeterminado)"
-
-#: src/ui/recorder/recordBar.ts
-msgid "Recording"
-msgstr "Grabación"
-
-#: src/ui/recorder/recordBar.ts
-msgid "Record"
-msgstr "Grabar"
-
-#: src/ui/recorder/recordBar.ts
 msgid "Screen"
 msgstr "Pantalla"
 
@@ -923,6 +919,18 @@ msgstr "Seleccionar ventana a grabar"
 #: src/ui/recorder/recordBar.ts
 msgid "No windows available"
 msgstr "Sin ventanas disponibles"
+
+#: src/ui/recorder/recordBar.ts
+msgid "System microphone (default)"
+msgstr "Micrófono del sistema (predeterminado)"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Recording"
+msgstr "Grabación"
+
+#: src/ui/recorder/recordBar.ts
+msgid "Record"
+msgstr "Grabar"
 
 #: src/ui/recorder/recordBar.ts
 msgid "Output format"

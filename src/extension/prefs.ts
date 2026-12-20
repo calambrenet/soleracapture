@@ -131,6 +131,25 @@ function openShortcutCaptureDialog(
   dialog.present();
 }
 
+function openAboutDialog(parentWindow: any, metadata: Record<string, any>): void {
+  const repoUrl = metadata.url || 'https://github.com/calambrenet/soleracapture';
+  const version = metadata['version-name'] || (metadata.version ? String(metadata.version) : '');
+  const dialog = new Adw.AboutDialog({
+    application_name: metadata.name || 'SoleraCapture',
+    application_icon: 'camera-photo-symbolic',
+    developer_name: 'José Luis Castro',
+    version,
+    comments: _('Screenshots, annotations, OCR, scrolling capture, and screen recording for GNOME Shell.'),
+    website: repoUrl,
+    issue_url: `${repoUrl}/issues`,
+    copyright: '© 2026 José Luis Castro',
+    license_type: Gtk.License.GPL_3_0,
+    developers: ['José Luis Castro https://github.com/calambrenet'],
+  });
+  dialog.add_link('Solera Linux', 'https://soleralinux.org');
+  dialog.present(parentWindow);
+}
+
 export default class SoleraCapturePrefs extends ExtensionPreferences {
   fillPreferencesWindow(window: any): void {
     const settings = this.getSettings();
@@ -327,6 +346,18 @@ export default class SoleraCapturePrefs extends ExtensionPreferences {
         settings.set_strv(key, toggleSuggestedShortcut(settings.get_strv(key), fallback, enabled));
     });
     page.add(sysGroup);
+
+    const aboutGroup = new Adw.PreferencesGroup();
+    const aboutRow = new Adw.ActionRow({
+      title: _('About SoleraCapture'),
+      subtitle: this.metadata['version-name'] || '',
+      activatable: true,
+    });
+    aboutRow.add_prefix(new Gtk.Image({ icon_name: 'help-about-symbolic' }));
+    aboutRow.add_suffix(new Gtk.Image({ icon_name: 'go-next-symbolic' }));
+    aboutRow.connect('activated', () => openAboutDialog(window, this.metadata));
+    aboutGroup.add(aboutRow);
+    page.add(aboutGroup);
 
     window.add(page);
   }

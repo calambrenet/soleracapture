@@ -225,6 +225,10 @@ msgid "Esc to cancel · Backspace to disable the shortcut"
 msgstr ""
 
 #: src/extension/prefs.ts
+msgid "Screenshots, annotations, OCR, scrolling capture, and screen recording for GNOME Shell."
+msgstr ""
+
+#: src/extension/prefs.ts
 msgid "Capture and saving"
 msgstr ""
 
@@ -388,6 +392,10 @@ msgstr ""
 msgid "Replaces GNOME's own screenshot shortcuts. They are restored when you turn this off."
 msgstr ""
 
+#: src/extension/prefs.ts
+msgid "About SoleraCapture"
+msgstr ""
+
 #: src/extension/scrollCapture.ts
 msgid "Finish"
 msgstr ""
@@ -534,14 +542,6 @@ msgid "Toggle pixelated mosaic / soft blur (G tool)"
 msgstr ""
 
 #: src/ui/editor/editorWindow.ts
-msgid "Undo (Ctrl+Z)"
-msgstr ""
-
-#: src/ui/editor/editorWindow.ts
-msgid "Redo (Ctrl+Shift+Z)"
-msgstr ""
-
-#: src/ui/editor/editorWindow.ts
 msgid "No watermark"
 msgstr ""
 
@@ -566,6 +566,18 @@ msgid "Watermark"
 msgstr ""
 
 #: src/ui/editor/editorWindow.ts
+msgid "Text + Enter…"
+msgstr ""
+
+#: src/ui/editor/editorWindow.ts
+msgid "Undo (Ctrl+Z)"
+msgstr ""
+
+#: src/ui/editor/editorWindow.ts
+msgid "Redo (Ctrl+Shift+Z)"
+msgstr ""
+
+#: src/ui/editor/editorWindow.ts
 msgid "Export format (PNG / HEIC / AVIF)"
 msgstr ""
 
@@ -583,10 +595,6 @@ msgstr ""
 
 #: src/ui/editor/editorWindow.ts
 msgid "Save (Ctrl+S)"
-msgstr ""
-
-#: src/ui/editor/editorWindow.ts
-msgid "Text + Enter…"
 msgstr ""
 
 #: src/ui/editor/editorWindow.ts
@@ -832,18 +840,6 @@ msgid "Interrupted recording kept as MKV: {file}"
 msgstr ""
 
 #: src/ui/recorder/recordBar.ts
-msgid "System microphone (default)"
-msgstr ""
-
-#: src/ui/recorder/recordBar.ts
-msgid "Recording"
-msgstr ""
-
-#: src/ui/recorder/recordBar.ts
-msgid "Record"
-msgstr ""
-
-#: src/ui/recorder/recordBar.ts
 msgid "Screen"
 msgstr ""
 
@@ -881,6 +877,18 @@ msgstr ""
 
 #: src/ui/recorder/recordBar.ts
 msgid "No windows available"
+msgstr ""
+
+#: src/ui/recorder/recordBar.ts
+msgid "System microphone (default)"
+msgstr ""
+
+#: src/ui/recorder/recordBar.ts
+msgid "Recording"
+msgstr ""
+
+#: src/ui/recorder/recordBar.ts
+msgid "Record"
 msgstr ""
 
 #: src/ui/recorder/recordBar.ts

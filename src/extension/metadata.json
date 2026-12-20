@@ -1,6 +1,7 @@
 {
   "uuid": "soleracapture@soleralinux.org",
   "name": "SoleraCapture",
+  "version-name": "1.0.0",
   "description": "Capture a region, a window (even if covered) or the full screen, with a magnifier and a color picker.\n\nCaptures and picked colors are copied to the clipboard. You can turn off copying captures in the preferences.\n\nThe editor, pins, OCR, scrolling captures and screen recording need the separate soleracapture-ui program.",
   "shell-version": ["51"],
   "settings-schema": "org.gnome.shell.extensions.soleracapture",

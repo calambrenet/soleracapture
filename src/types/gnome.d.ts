@@ -251,6 +251,7 @@ declare module 'resource:///org/gnome/shell/extensions/extension.js' {
 
 declare module 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js' {
   export class ExtensionPreferences {
+    metadata: Record<string, any>;
     getSettings(schema?: string): GioSettingsLike;
     fillPreferencesWindow(window: any): void | Promise<void>;
   }
