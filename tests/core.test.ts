@@ -730,6 +730,8 @@ printf 'h\\n5\\t1\\t1\\t1\\t1\\t1\\t1\\t2\\t3\\t4\\t95\\tfallback\\n'
   });
   launcher.setenv('PATH', `${dir}:${GLib.getenv('PATH')}`, true);
   launcher.setenv('GSETTINGS_BACKEND', 'memory', true);
+  launcher.setenv('XDG_DATA_HOME', dir, true);
+  launcher.setenv('GSETTINGS_SCHEMA_DIR', `${GLib.get_current_dir()}/dist/soleracapture@soleralinux.org/schemas`, true);
   const ocr = (...args: string[]) => {
     const proc = launcher.spawnv(['dist/bin/soleracapture-ocr', ...args]);
     const [, stdout] = proc.communicate_utf8(null, null);

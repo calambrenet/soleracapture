@@ -3,13 +3,18 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-gjs -m dist/tests/core.test.js
-gjs -m dist/tests/recorder.test.js
-
-# gettext ignores LANGUAGE under the C locales, and minimal containers have no other one
 LOCALES="$(mktemp -d)"
 STAGE="$(mktemp -d)"
 trap 'rm -r -- "$LOCALES" "$STAGE"' EXIT
+
+# Isolate from any older SoleraCapture schema installed on the host
+GSETTINGS_BACKEND=memory \
+  GSETTINGS_SCHEMA_DIR="$PWD/dist/soleracapture@soleralinux.org/schemas" \
+  XDG_DATA_HOME="$STAGE/xdg-data" \
+  gjs -m dist/tests/core.test.js
+gjs -m dist/tests/recorder.test.js
+
+# gettext ignores LANGUAGE under the C locales, and minimal containers have no other one
 localedef -i en_US -f UTF-8 "$LOCALES/en_US.UTF-8"
 LOCPATH="$LOCALES" LC_ALL=en_US.UTF-8 gjs -m dist/tests/i18n.test.js "$PWD/dist"
 ./scripts/update-po.sh --check
