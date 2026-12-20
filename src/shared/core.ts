@@ -196,11 +196,17 @@ export function computeHudPosition(
   targetRect: Rect,
   hudWidth: number,
   topMargin = 24,
+  avoidY?: number,
+  hudHeight = 40,
 ): { x: number; y: number } {
   const effectiveW = Math.min(Math.max(0, targetRect.width - 40), Math.max(0, hudWidth));
+  // Move the banner to the bottom when the pointer enters the top strip so it never covers sampled pixels
+  const nearTop = avoidY !== undefined && avoidY < targetRect.y + topMargin + hudHeight + 36;
   return {
     x: targetRect.x + Math.round((targetRect.width - effectiveW) / 2),
-    y: targetRect.y + topMargin,
+    y: nearTop
+      ? targetRect.y + Math.max(topMargin, targetRect.height - hudHeight - topMargin)
+      : targetRect.y + topMargin,
   };
 }
 

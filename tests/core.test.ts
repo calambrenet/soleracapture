@@ -396,6 +396,16 @@ assertEq(
   'computeHudPosition centers HUD inside right monitor',
 );
 assertEq(
+  computeHudPosition(dualMonitors[0].rect, 520, 24, 40, 36),
+  { x: 700, y: 1020 },
+  'computeHudPosition moves HUD to the bottom when pointer is in the top strip',
+);
+assertEq(
+  computeHudPosition(dualMonitors[0].rect, 520, 24, 300, 36),
+  { x: 700, y: 24 },
+  'computeHudPosition keeps HUD at the top when pointer is below the top strip',
+);
+assertEq(
   findPrimaryMonitorIndex([
     { index: 0, name: 'Monitor 1', rect: { x: 1920, y: 0, width: 1920, height: 1080 }, isPrimary: false },
     { index: 1, name: 'Monitor 2', rect: { x: 0, y: 0, width: 1920, height: 1080 }, isPrimary: true },

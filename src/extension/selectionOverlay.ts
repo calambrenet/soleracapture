@@ -209,9 +209,9 @@ export class SelectionOverlay {
       const initialMon = findMonitorAtPoint(this.monitors, px, py);
       this.selectedMonitorIdx = initialMon >= 0 ? initialMon : 0;
       this.updateHoverWindow(px, py);
+      this.refreshUI();
       if (this.mode === 'color')
         this.sampleColor(px, py);
-      this.refreshUI();
     });
   }
 
@@ -335,10 +335,9 @@ export class SelectionOverlay {
         this.selectedMonitorIdx = idx;
     }
 
+    this.refreshUI();
     if (this.mode === 'color')
       this.sampleColor(x, y);
-
-    this.refreshUI();
     return Clutter.EVENT_STOP;
   }
 
@@ -628,8 +627,14 @@ export class SelectionOverlay {
     this.updateDimBands(activeRect);
 
     const activeMon = this.getActiveMonitorRect();
-    const [, , hudNatW] = this.hud.get_preferred_size();
-    const hudPos = computeHudPosition(activeMon, hudNatW || this.hud.width || 480, 24);
+    const [, , hudNatW, hudNatH] = this.hud.get_preferred_size();
+    const hudPos = computeHudPosition(
+      activeMon,
+      hudNatW || this.hud.width || 480,
+      24,
+      this.mode === 'color' ? this.curY : undefined,
+      hudNatH || this.hud.height || 40,
+    );
     this.hud.set_position(hudPos.x, hudPos.y);
 
     const lx = this.curX + 20 + 180 > activeMon.x + activeMon.width ? this.curX - 190 : this.curX + 20;
