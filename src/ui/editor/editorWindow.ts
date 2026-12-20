@@ -33,6 +33,7 @@ import {
   hitTestAnnotation,
   ToolId,
   translateAnnotation,
+  WatermarkConfig,
   WatermarkPreset,
 } from './model';
 import {
@@ -150,6 +151,307 @@ function buildToolStrip(cb: ToolStripCallbacks): { box: any; toggles: Map<ToolId
   return { box: toolBar, toggles };
 }
 
+function buildWatermarkMenu(
+  win: any,
+  onSelect: (preset: WatermarkPreset, imagePath?: string) => void,
+): { button: any; resolveSurface: (wm: WatermarkConfig) => any | null } {
+  const popover = new Gtk.Popover();
+  const box = new Gtk.Box({
+    orientation: Gtk.Orientation.VERTICAL,
+    spacing: 6,
+    margin_top: 8,
+    margin_bottom: 8,
+    margin_start: 8,
+    margin_end: 8,
+  });
+  const cache = new Map<string, any>();
+
+  const pick = (preset: WatermarkPreset, imagePath = '') => {
+    popover.popdown();
+    onSelect(preset, imagePath);
+  };
+  const addBtn = (label: string, fn: () => void) => {
+    const b = new Gtk.Button({ label, has_frame: false });
+    b.connect('clicked', fn);
+    box.append(b);
+  };
+  addBtn(_('No watermark'), () => pick('none'));
+  addBtn(_('Preset: Activate Solera'), () => pick('activate-solera'));
+  addBtn(_('Preset: Date and time'), () => pick('timestamp'));
+  addBtn(_('PNG / JPG image…'), () => {
+    popover.popdown();
+    const dialog = new Gtk.FileDialog({ title: _('Choose a watermark image') });
+    dialog.open(win, null, (_d: any, res: any) => {
+      try {
+        const f = dialog.open_finish(res);
+        const p = f?.get_path();
+        if (p) {
+          cache.set(p, loadImageSurface(p));
+          onSelect('image', p);
+        }
+      } catch {}
+    });
+  });
+  popover.set_child(box);
+
+  const button = new Gtk.MenuButton({
+    icon_name: 'insert-image-symbolic',
+    popover,
+    tooltip_text: _('Watermark'),
+  });
+
+  const resolveSurface = (wm: WatermarkConfig): any | null => {
+    if (wm.preset !== 'image' || !wm.imagePath)
+      return null;
+    let cached = cache.get(wm.imagePath);
+    if (!cached) {
+      try {
+        cached = loadImageSurface(wm.imagePath);
+        cache.set(wm.imagePath, cached);
+      } catch {
+        cached = null;
+      }
+    }
+    return cached ?? null;
+  };
+
+  return { button, resolveSurface };
+}
+
+interface CanvasDragContext {
+  imgW: number;
+  imgH: number;
+  getTool: () => ToolId;
+  getColor: () => string;
+  getStrokeWidth: () => number;
+  getMosaicBlur: () => boolean;
+  getViewScale: () => number;
+  toImg: (wx: number, wy: number) => { x: number; y: number };
+  getState: () => EditorHistory['current'];
+  setSelectedId: (id: number | null) => void;
+  commitAnnotation: (ann: Annotation, bumpCounter?: boolean) => void;
+  pushState: (next: EditorHistory['current']) => void;
+  redraw: () => void;
+}
+
+function attachCanvasDrag(
+  canvas: any,
+  ctx: CanvasDragContext,
+): { getDraft: () => Annotation | null; getDraftCrop: () => Rect | null; getMovePreview: () => Annotation | null } {
+  let nextId = 1;
+  let dragOrigin = { x: 0, y: 0 };
+  let moveBase: Annotation | null = null;
+  let movePreview: Annotation | null = null;
+  let draft: Annotation | null = null;
+  let draftCrop: Rect | null = null;
+
+  const drag = new Gtk.GestureDrag();
+  drag.connect('drag-begin', (_g: any, sx: number, sy: number) => {
+    dragOrigin = ctx.toImg(sx, sy);
+    const tool = ctx.getTool();
+    const color = ctx.getColor();
+    const strokeWidth = ctx.getStrokeWidth();
+
+    if (tool === 'select') {
+      const hit = hitTestAnnotation(ctx.getState().annotations, dragOrigin.x, dragOrigin.y);
+      ctx.setSelectedId(hit ? hit.id : null);
+      moveBase = hit ? cloneData(hit) : null;
+      movePreview = null;
+      ctx.redraw();
+      return;
+    }
+
+    if (tool === 'counter') {
+      ctx.commitAnnotation(
+        {
+          id: nextId++,
+          kind: 'counter',
+          x: dragOrigin.x,
+          y: dragOrigin.y,
+          num: ctx.getState().nextCounter,
+          color,
+          radius: Math.max(14, strokeWidth * 3.5),
+        },
+        true,
+      );
+      return;
+    }
+
+    if (tool === 'text') {
+      const pop = new Gtk.Popover();
+      pop.set_parent(canvas);
+      pop.set_pointing_to(new Gdk.Rectangle({ x: Math.round(sx), y: Math.round(sy), width: 1, height: 1 }));
+      const entry = new Gtk.Entry({ placeholder_text: _('Text + Enter…'), width_chars: 22 });
+      const pt = { ...dragOrigin };
+      entry.connect('activate', () => {
+        const text = entry.get_text().trim();
+        if (text) {
+          ctx.commitAnnotation({
+            id: nextId++,
+            kind: 'text',
+            x: pt.x,
+            y: pt.y,
+            text,
+            color,
+            fontSize: Math.max(18, strokeWidth * 5),
+          });
+        }
+        pop.popdown();
+      });
+      pop.set_child(entry);
+      pop.connect('closed', () => pop.unparent());
+      pop.popup();
+      entry.grab_focus();
+      return;
+    }
+
+    if (tool === 'crop') {
+      draftCrop = normalizeRect(dragOrigin.x, dragOrigin.y, dragOrigin.x, dragOrigin.y, ctx.imgW, ctx.imgH);
+      return;
+    }
+
+    if (tool === 'pen' || tool === 'highlighter') {
+      draft = { id: nextId++, kind: tool, points: [dragOrigin], color, strokeWidth };
+    } else if (tool === 'mosaic') {
+      draft = {
+        id: nextId++,
+        kind: 'mosaic',
+        x: dragOrigin.x,
+        y: dragOrigin.y,
+        width: 0,
+        height: 0,
+        blockSize: Math.max(8, strokeWidth * 3),
+        blur: ctx.getMosaicBlur(),
+      };
+    } else if (tool === 'spotlight') {
+      draft = { id: nextId++, kind: 'spotlight', x: dragOrigin.x, y: dragOrigin.y, width: 0, height: 0 };
+    } else {
+      draft = {
+        id: nextId++,
+        kind: tool,
+        x1: dragOrigin.x,
+        y1: dragOrigin.y,
+        x2: dragOrigin.x,
+        y2: dragOrigin.y,
+        color,
+        strokeWidth,
+      };
+    }
+    ctx.redraw();
+  });
+
+  drag.connect('drag-update', (_g: any, ox: number, oy: number) => {
+    const scale = ctx.getViewScale();
+    const dx = ox / scale;
+    const dy = oy / scale;
+    const curX = Math.max(0, Math.min(ctx.imgW, dragOrigin.x + dx));
+    const curY = Math.max(0, Math.min(ctx.imgH, dragOrigin.y + dy));
+    const tool = ctx.getTool();
+
+    if (tool === 'select' && moveBase) {
+      movePreview = translateAnnotation(moveBase, dx, dy);
+      ctx.redraw();
+      return;
+    }
+
+    if (tool === 'crop' && draftCrop) {
+      draftCrop = normalizeRect(dragOrigin.x, dragOrigin.y, curX, curY, ctx.imgW, ctx.imgH);
+      ctx.redraw();
+      return;
+    }
+
+    if (!draft)
+      return;
+
+    if (draft.kind === 'pen' || draft.kind === 'highlighter') {
+      draft.points.push({ x: curX, y: curY });
+    } else if (draft.kind === 'mosaic' || draft.kind === 'spotlight') {
+      const r = normalizeRect(dragOrigin.x, dragOrigin.y, curX, curY, ctx.imgW, ctx.imgH);
+      draft.x = r.x;
+      draft.y = r.y;
+      draft.width = r.width;
+      draft.height = r.height;
+    } else if (
+      draft.kind === 'rect' ||
+      draft.kind === 'filled-rect' ||
+      draft.kind === 'ellipse' ||
+      draft.kind === 'arrow' ||
+      draft.kind === 'line'
+    ) {
+      draft.x2 = curX;
+      draft.y2 = curY;
+    }
+    ctx.redraw();
+  });
+
+  drag.connect('drag-end', (_g: any, ox: number, oy: number) => {
+    const tool = ctx.getTool();
+    if (tool === 'select' && moveBase) {
+      if (Math.hypot(ox, oy) > 2 && movePreview) {
+        const next = cloneData(ctx.getState());
+        const idx = next.annotations.findIndex(a => a.id === moveBase!.id);
+        if (idx >= 0)
+          next.annotations[idx] = movePreview;
+        ctx.pushState(next);
+      }
+      moveBase = null;
+      movePreview = null;
+      ctx.redraw();
+      return;
+    }
+
+    if (tool === 'crop' && draftCrop) {
+      if (draftCrop.width >= 8 && draftCrop.height >= 8) {
+        const next = cloneData(ctx.getState());
+        next.crop = draftCrop;
+        ctx.pushState(next);
+      }
+      draftCrop = null;
+      ctx.redraw();
+      return;
+    }
+
+    if (draft) {
+      const finished: Annotation = draft;
+      draft = null;
+      let valid = false;
+      switch (finished.kind) {
+        case 'pen':
+        case 'highlighter':
+          valid = finished.points.length >= 2;
+          break;
+        case 'mosaic':
+        case 'spotlight':
+          valid = finished.width >= 4 && finished.height >= 4;
+          break;
+        case 'text':
+        case 'counter':
+          valid = true;
+          break;
+        case 'rect':
+        case 'filled-rect':
+        case 'ellipse':
+        case 'arrow':
+        case 'line':
+          valid = Math.hypot(finished.x2 - finished.x1, finished.y2 - finished.y1) >= 4;
+          break;
+      }
+
+      if (valid)
+        ctx.commitAnnotation(finished);
+      else
+        ctx.redraw();
+    }
+  });
+  canvas.add_controller(drag);
+
+  return {
+    getDraft: () => draft,
+    getDraftCrop: () => draftCrop,
+    getMovePreview: () => movePreview,
+  };
+}
+
 export function runEditorApp(opts: EditorOptions): number {
   const app = new Adw.Application({
     application_id: 'org.soleralinux.Capture.Editor',
@@ -168,10 +470,7 @@ export function runEditorApp(opts: EditorOptions): number {
     let activeColor = '#EF4444';
     let strokeWidth = 4;
     let mosaicBlur = false;
-    let nextId = 1;
     let selectedId: number | null = null;
-    let draft: Annotation | null = null;
-    let draftCrop: Rect | null = null;
     let wmSurface: any | null = null;
 
     // Coordinate mapping between widget space and image space
@@ -203,66 +502,18 @@ export function runEditorApp(opts: EditorOptions): number {
     header.pack_start(undoBtn);
     header.pack_start(redoBtn);
 
-    const wmPopover = new Gtk.Popover();
-    const wmBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 6, margin_top: 8, margin_bottom: 8, margin_start: 8, margin_end: 8 });
-    const wmSurfaceCache = new Map<string, any>();
-    const syncWatermarkSurface = () => {
-      const wm = history.current.watermark;
-      if (wm.preset === 'image' && wm.imagePath) {
-        let cached = wmSurfaceCache.get(wm.imagePath);
-        if (!cached) {
-          try {
-            cached = loadImageSurface(wm.imagePath);
-            wmSurfaceCache.set(wm.imagePath, cached);
-          } catch {
-            cached = null;
-          }
-        }
-        wmSurface = cached ?? null;
-      } else {
-        wmSurface = null;
-      }
-    };
-
-    const setWmPreset = (preset: WatermarkPreset, imagePath = '') => {
+    const wmMenu = buildWatermarkMenu(win, (preset, imagePath = '') => {
       const next = cloneData(history.current);
       next.watermark = { ...next.watermark, preset, imagePath };
       history.push(next);
       syncWatermarkSurface();
       syncButtons();
       canvas.queue_draw();
-      wmPopover.popdown();
-    };
-    const addWmBtn = (label: string, fn: () => void) => {
-      const b = new Gtk.Button({ label, has_frame: false });
-      b.connect('clicked', fn);
-      wmBox.append(b);
-    };
-    addWmBtn(_('No watermark'), () => setWmPreset('none'));
-    addWmBtn(_('Preset: Activate Solera'), () => setWmPreset('activate-solera'));
-    addWmBtn(_('Preset: Date and time'), () => setWmPreset('timestamp'));
-    addWmBtn(_('PNG / JPG image…'), () => {
-      wmPopover.popdown();
-      const dialog = new Gtk.FileDialog({ title: _('Choose a watermark image') });
-      dialog.open(win, null, (_d: any, res: any) => {
-        try {
-          const f = dialog.open_finish(res);
-          const p = f?.get_path();
-          if (p) {
-            wmSurfaceCache.set(p, loadImageSurface(p));
-            setWmPreset('image', p);
-          }
-        } catch {}
-      });
     });
-    wmPopover.set_child(wmBox);
-
-    const wmBtn = new Gtk.MenuButton({
-      icon_name: 'insert-image-symbolic',
-      popover: wmPopover,
-      tooltip_text: _('Watermark'),
-    });
-    header.pack_start(wmBtn);
+    const syncWatermarkSurface = () => {
+      wmSurface = wmMenu.resolveSurface(history.current.watermark);
+    };
+    header.pack_start(wmMenu.button);
 
     // Right: OCR, Pin, Copy, SDR format selector, Save
     const EXPORT_MODES: ExportColorMode[] = hasHeifEncoder()
@@ -316,46 +567,6 @@ export function runEditorApp(opts: EditorOptions): number {
 
     // Canvas
     const canvas = new Gtk.DrawingArea({ hexpand: true, vexpand: true });
-    canvas.set_draw_func((_area: any, cr: any, areaW: number, areaH: number) => {
-      cr.setSourceRGBA(0.09, 0.1, 0.12, 1);
-      cr.rectangle(0, 0, areaW, areaH);
-      cr.fill();
-
-      const pad = 16;
-      viewScale = Math.min((areaW - pad * 2) / imgW, (areaH - pad * 2) / imgH, 1.5);
-      viewOffX = Math.round((areaW - imgW * viewScale) / 2);
-      viewOffY = Math.round((areaH - imgH * viewScale) / 2);
-
-      cr.save();
-      cr.translate(viewOffX, viewOffY);
-      cr.scale(viewScale, viewScale);
-      const displayState = movePreview
-        ? {
-            ...history.current,
-            annotations: history.current.annotations.map(a =>
-              a.id === movePreview!.id ? movePreview! : a,
-            ),
-          }
-        : history.current;
-      renderEditorScene(cr, baseSurface, displayState, draft, selectedId, wmSurface);
-
-      // Show crop frame overlay if active or dragging crop
-      const crop = draftCrop ?? history.current.crop;
-      if (crop) {
-        cr.setSourceRGBA(0, 0, 0, 0.52);
-        cr.setFillRule(1); // EVEN_ODD
-        cr.rectangle(0, 0, imgW, imgH);
-        cr.rectangle(crop.x, crop.y, crop.width, crop.height);
-        cr.fill();
-
-        cr.setSourceRGBA(0.96, 0.62, 0.04, 1);
-        cr.setLineWidth(2 / viewScale);
-        cr.rectangle(crop.x, crop.y, crop.width, crop.height);
-        cr.stroke();
-      }
-      cr.restore();
-    });
-
     const syncButtons = () => {
       undoBtn.sensitive = history.canUndo();
       redoBtn.sensitive = history.canRedo();
@@ -372,219 +583,67 @@ export function runEditorApp(opts: EditorOptions): number {
       canvas.queue_draw();
     };
 
-    // Drag gesture for shapes, pen, highlighter, mosaic, spotlight, crop, and moving selected objects
-    let dragOrigin = { x: 0, y: 0 };
-    let moveBase: Annotation | null = null;
-    let movePreview: Annotation | null = null;
-    const drag = new Gtk.GestureDrag();
+    const dragState = attachCanvasDrag(canvas, {
+      imgW,
+      imgH,
+      getTool: () => activeTool,
+      getColor: () => activeColor,
+      getStrokeWidth: () => strokeWidth,
+      getMosaicBlur: () => mosaicBlur,
+      getViewScale: () => viewScale,
+      toImg,
+      getState: () => history.current,
+      setSelectedId: id => {
+        selectedId = id;
+      },
+      commitAnnotation,
+      pushState: next => {
+        history.push(next);
+        syncButtons();
+      },
+      redraw: () => canvas.queue_draw(),
+    });
 
-    drag.connect('drag-begin', (_g: any, sx: number, sy: number) => {
-      dragOrigin = toImg(sx, sy);
+    canvas.set_draw_func((_area: any, cr: any, areaW: number, areaH: number) => {
+      cr.setSourceRGBA(0.09, 0.1, 0.12, 1);
+      cr.rectangle(0, 0, areaW, areaH);
+      cr.fill();
 
-      if (activeTool === 'select') {
-        const hit = hitTestAnnotation(history.current.annotations, dragOrigin.x, dragOrigin.y);
-        selectedId = hit ? hit.id : null;
-        moveBase = hit ? cloneData(hit) : null;
-        movePreview = null;
-        canvas.queue_draw();
-        return;
-      }
+      const pad = 16;
+      viewScale = Math.min((areaW - pad * 2) / imgW, (areaH - pad * 2) / imgH, 1.5);
+      viewOffX = Math.round((areaW - imgW * viewScale) / 2);
+      viewOffY = Math.round((areaH - imgH * viewScale) / 2);
 
-      if (activeTool === 'counter') {
-        commitAnnotation(
-          {
-            id: nextId++,
-            kind: 'counter',
-            x: dragOrigin.x,
-            y: dragOrigin.y,
-            num: history.current.nextCounter,
-            color: activeColor,
-            radius: Math.max(14, strokeWidth * 3.5),
-          },
-          true,
-        );
-        return;
-      }
-
-      if (activeTool === 'text') {
-        const pop = new Gtk.Popover();
-        pop.set_parent(canvas);
-        pop.set_pointing_to(new Gdk.Rectangle({ x: Math.round(sx), y: Math.round(sy), width: 1, height: 1 }));
-        const entry = new Gtk.Entry({ placeholder_text: _('Text + Enter…'), width_chars: 22 });
-        const pt = { ...dragOrigin };
-        entry.connect('activate', () => {
-          const text = entry.get_text().trim();
-          if (text) {
-            commitAnnotation({
-              id: nextId++,
-              kind: 'text',
-              x: pt.x,
-              y: pt.y,
-              text,
-              color: activeColor,
-              fontSize: Math.max(18, strokeWidth * 5),
-            });
+      cr.save();
+      cr.translate(viewOffX, viewOffY);
+      cr.scale(viewScale, viewScale);
+      const movePreview = dragState.getMovePreview();
+      const displayState = movePreview
+        ? {
+            ...history.current,
+            annotations: history.current.annotations.map(a =>
+              a.id === movePreview.id ? movePreview : a,
+            ),
           }
-          pop.popdown();
-        });
-        pop.set_child(entry);
-        pop.connect('closed', () => pop.unparent());
-        pop.popup();
-        entry.grab_focus();
-        return;
-      }
+        : history.current;
+      renderEditorScene(cr, baseSurface, displayState, dragState.getDraft(), selectedId, wmSurface);
 
-      if (activeTool === 'crop') {
-        draftCrop = normalizeRect(dragOrigin.x, dragOrigin.y, dragOrigin.x, dragOrigin.y, imgW, imgH);
-        return;
-      }
+      // Show crop frame overlay if active or dragging crop
+      const crop = dragState.getDraftCrop() ?? history.current.crop;
+      if (crop) {
+        cr.setSourceRGBA(0, 0, 0, 0.52);
+        cr.setFillRule(1); // EVEN_ODD
+        cr.rectangle(0, 0, imgW, imgH);
+        cr.rectangle(crop.x, crop.y, crop.width, crop.height);
+        cr.fill();
 
-      if (activeTool === 'pen' || activeTool === 'highlighter') {
-        draft = {
-          id: nextId++,
-          kind: activeTool,
-          points: [dragOrigin],
-          color: activeColor,
-          strokeWidth,
-        };
-      } else if (activeTool === 'mosaic') {
-        draft = {
-          id: nextId++,
-          kind: 'mosaic',
-          x: dragOrigin.x,
-          y: dragOrigin.y,
-          width: 0,
-          height: 0,
-          blockSize: Math.max(8, strokeWidth * 3),
-          blur: mosaicBlur,
-        };
-      } else if (activeTool === 'spotlight') {
-        draft = {
-          id: nextId++,
-          kind: 'spotlight',
-          x: dragOrigin.x,
-          y: dragOrigin.y,
-          width: 0,
-          height: 0,
-        };
-      } else {
-        draft = {
-          id: nextId++,
-          kind: activeTool,
-          x1: dragOrigin.x,
-          y1: dragOrigin.y,
-          x2: dragOrigin.x,
-          y2: dragOrigin.y,
-          color: activeColor,
-          strokeWidth,
-        };
+        cr.setSourceRGBA(0.96, 0.62, 0.04, 1);
+        cr.setLineWidth(2 / viewScale);
+        cr.rectangle(crop.x, crop.y, crop.width, crop.height);
+        cr.stroke();
       }
-      canvas.queue_draw();
+      cr.restore();
     });
-
-    drag.connect('drag-update', (_g: any, ox: number, oy: number) => {
-      const dx = ox / viewScale;
-      const dy = oy / viewScale;
-      const curX = Math.max(0, Math.min(imgW, dragOrigin.x + dx));
-      const curY = Math.max(0, Math.min(imgH, dragOrigin.y + dy));
-
-      if (activeTool === 'select' && moveBase) {
-        movePreview = translateAnnotation(moveBase, dx, dy);
-        canvas.queue_draw();
-        return;
-      }
-
-      if (activeTool === 'crop' && draftCrop) {
-        draftCrop = normalizeRect(dragOrigin.x, dragOrigin.y, curX, curY, imgW, imgH);
-        canvas.queue_draw();
-        return;
-      }
-
-      if (!draft)
-        return;
-
-      if (draft.kind === 'pen' || draft.kind === 'highlighter') {
-        draft.points.push({ x: curX, y: curY });
-      } else if (draft.kind === 'mosaic' || draft.kind === 'spotlight') {
-        const r = normalizeRect(dragOrigin.x, dragOrigin.y, curX, curY, imgW, imgH);
-        draft.x = r.x;
-        draft.y = r.y;
-        draft.width = r.width;
-        draft.height = r.height;
-      } else if (
-        draft.kind === 'rect' ||
-        draft.kind === 'filled-rect' ||
-        draft.kind === 'ellipse' ||
-        draft.kind === 'arrow' ||
-        draft.kind === 'line'
-      ) {
-        draft.x2 = curX;
-        draft.y2 = curY;
-      }
-      canvas.queue_draw();
-    });
-
-    drag.connect('drag-end', (_g: any, ox: number, oy: number) => {
-      if (activeTool === 'select' && moveBase) {
-        if (Math.hypot(ox, oy) > 2 && movePreview) {
-          const next = cloneData(history.current);
-          const idx = next.annotations.findIndex(a => a.id === moveBase!.id);
-          if (idx >= 0)
-            next.annotations[idx] = movePreview;
-          history.push(next);
-          syncButtons();
-        }
-        moveBase = null;
-        movePreview = null;
-        canvas.queue_draw();
-        return;
-      }
-
-      if (activeTool === 'crop' && draftCrop) {
-        if (draftCrop.width >= 8 && draftCrop.height >= 8) {
-          const next = cloneData(history.current);
-          next.crop = draftCrop;
-          history.push(next);
-          syncButtons();
-        }
-        draftCrop = null;
-        canvas.queue_draw();
-        return;
-      }
-
-      if (draft) {
-        const finished: Annotation = draft;
-        draft = null;
-        let valid = false;
-        switch (finished.kind) {
-          case 'pen':
-          case 'highlighter':
-            valid = finished.points.length >= 2;
-            break;
-          case 'mosaic':
-          case 'spotlight':
-            valid = finished.width >= 4 && finished.height >= 4;
-            break;
-          case 'text':
-          case 'counter':
-            valid = true;
-            break;
-          case 'rect':
-          case 'filled-rect':
-          case 'ellipse':
-          case 'arrow':
-          case 'line':
-            valid = Math.hypot(finished.x2 - finished.x1, finished.y2 - finished.y1) >= 4;
-            break;
-        }
-
-        if (valid)
-          commitAnnotation(finished);
-        else
-          canvas.queue_draw();
-      }
-    });
-    canvas.add_controller(drag);
 
     // Export actions
     const renderToTempPng = (): string => {

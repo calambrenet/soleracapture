@@ -225,6 +225,216 @@ async function recoverAndNotify(outputPath: string): Promise<void> {
   pruneStagingDir(stagingDir);
 }
 
+function buildTargetPicker(
+  fixedTarget: RecordBarOptions['target'],
+  pickRegion: () => Promise<Rect | null>,
+): {
+  widgets: any[];
+  syncVisible: () => void;
+  hideAll: () => void;
+  resolveTarget: (onNoWindows: () => void) => Promise<RecordOptions['target'] | null>;
+} {
+  const { choices: monitors, defaultIndex } = getMonitorChoices();
+  let selectedMonitorIdx = defaultIndex;
+  let uiTargetMode: UiTargetMode = 'screen';
+  let selectedRegion: Rect | null = null;
+  let windowChoices: WindowInfo[] = [];
+  let selectedWindowIdx = 0;
+
+  // Target mode dropdown (Screen / Region / Window) shown when launched without fixed CLI target
+  const targetDrop = Gtk.DropDown.new_from_strings([_('Screen'), _('Region'), _('Window')]);
+  targetDrop.set_selected(0);
+  targetDrop.set_tooltip_text(_('What to record: full screen, region or window'));
+  targetDrop.visible = fixedTarget.kind === 'screen';
+
+  // Monitor selector shown automatically when recording screen with >1 monitor
+  const monitorDrop = Gtk.DropDown.new_from_strings(monitors.map(m => m.label));
+  monitorDrop.set_selected(defaultIndex);
+  monitorDrop.set_tooltip_text(_('Choose the screen to record'));
+  monitorDrop.connect('notify::selected', () => {
+    selectedMonitorIdx = monitorDrop.get_selected();
+  });
+
+  const pickRegionBtn = new Gtk.Button({
+    label: _('Choose area…'),
+    tooltip_text: _('Select a region of the screen'),
+    visible: false,
+  });
+
+  let windowModel = Gtk.StringList.new([_('No windows')]);
+  const windowDrop = new Gtk.DropDown({
+    model: windowModel,
+    tooltip_text: _('Choose the window to record'),
+    visible: false,
+  });
+  windowDrop.connect('notify::selected', () => {
+    selectedWindowIdx = windowDrop.get_selected();
+  });
+
+  const refreshWindowsList = () => {
+    windowChoices = getShellWindows();
+    const labels =
+      windowChoices.length > 0
+        ? windowChoices.map(w => (w.title.length > 36 ? `${w.title.slice(0, 35)}…` : w.title))
+        : [_('No windows available')];
+    windowModel = Gtk.StringList.new(labels);
+    windowDrop.set_model(windowModel);
+    selectedWindowIdx = 0;
+    windowDrop.set_selected(0);
+  };
+
+  const syncVisible = () => {
+    const showPicker = fixedTarget.kind === 'screen';
+    targetDrop.visible = showPicker;
+    monitorDrop.visible = showPicker && uiTargetMode === 'screen' && monitors.length > 1;
+    pickRegionBtn.visible = showPicker && uiTargetMode === 'region';
+    windowDrop.visible = showPicker && uiTargetMode === 'window';
+  };
+
+  const hideAll = () => {
+    targetDrop.visible = false;
+    monitorDrop.visible = false;
+    pickRegionBtn.visible = false;
+    windowDrop.visible = false;
+  };
+
+  const pickAndStoreRegion = async (): Promise<Rect | null> => {
+    const rect = await pickRegion();
+    if (rect) {
+      selectedRegion = rect;
+      pickRegionBtn.set_label(`${rect.width}×${rect.height}`);
+    }
+    return rect;
+  };
+
+  targetDrop.connect('notify::selected', () => {
+    uiTargetMode = TARGET_MODES[targetDrop.get_selected()] ?? 'screen';
+    if (uiTargetMode === 'window')
+      refreshWindowsList();
+    syncVisible();
+  });
+  pickRegionBtn.connect('clicked', () => {
+    pickAndStoreRegion().catch(() => {});
+  });
+
+  const resolveTarget = async (onNoWindows: () => void): Promise<RecordOptions['target'] | null> => {
+    if (fixedTarget.kind !== 'screen')
+      return fixedTarget;
+    if (uiTargetMode === 'region') {
+      const rect = selectedRegion ?? (await pickAndStoreRegion());
+      return rect ? { kind: 'area', rect } : null;
+    }
+    if (uiTargetMode === 'window') {
+      const w = windowChoices[selectedWindowIdx];
+      if (!w) {
+        onNoWindows();
+        return null;
+      }
+      return { kind: 'window', windowId: w.id };
+    }
+    return { kind: 'area', rect: (monitors[selectedMonitorIdx] ?? monitors[0]).rect };
+  };
+
+  syncVisible();
+  return {
+    widgets: [targetDrop, monitorDrop, pickRegionBtn, windowDrop],
+    syncVisible,
+    hideAll,
+    resolveTarget,
+  };
+}
+
+interface PanelBridgeCallbacks {
+  onTogglePause: () => void;
+  onStop: () => void;
+  onCancel: () => void;
+  getReattachState: () => { paused: boolean; elapsedSec: number; format: string; showClicks: boolean } | null;
+  isActive: () => boolean;
+  onPanelReturned: () => void;
+  onPanelVanished: () => void;
+}
+
+function createPanelBridge(cb: PanelBridgeCallbacks): {
+  attach: (formatLabel: string, showClicks: boolean) => boolean;
+  update: (paused: boolean, elapsedSec: number, formatLabel: string, showClicks: boolean) => void;
+  detach: () => void;
+} {
+  let attached = false;
+  let controlSubId = 0;
+  let extensionWatchId = 0;
+
+  const unsubscribe = () => {
+    if (controlSubId) {
+      Gio.DBus.session.signal_unsubscribe(controlSubId);
+      controlSubId = 0;
+    }
+    if (extensionWatchId) {
+      Gio.bus_unwatch_name(extensionWatchId);
+      extensionWatchId = 0;
+    }
+  };
+
+  return {
+    attach(formatLabel: string, showClicks: boolean): boolean {
+      attached = pushRecordingState(true, false, 0, formatLabel, showClicks);
+      if (!attached)
+        return false;
+
+      controlSubId = Gio.DBus.session.signal_subscribe(
+        DBUS_NAME,
+        DBUS_NAME,
+        'RecordingControl',
+        DBUS_PATH,
+        null,
+        Gio.DBusSignalFlags.NONE,
+        (_conn: any, _sender: any, _obj: any, _iface: any, _sig: any, params: any) => {
+          const action = params.deepUnpack()[0] as string;
+          if (action === 'toggle-pause')
+            cb.onTogglePause();
+          else if (action === 'stop')
+            cb.onStop();
+          else if (action === 'cancel')
+            cb.onCancel();
+        },
+      );
+
+      // If the GNOME Shell extension is disabled mid-recording, re-show the floating
+      // control bar, and hand the controls back to the panel when it returns
+      extensionWatchId = Gio.bus_watch_name(
+        Gio.BusType.SESSION,
+        DBUS_NAME,
+        Gio.BusNameWatcherFlags.NONE,
+        () => {
+          const state = !attached ? cb.getReattachState() : null;
+          if (!state)
+            return;
+          attached = pushRecordingState(true, state.paused, state.elapsedSec, state.format, state.showClicks);
+          if (attached)
+            cb.onPanelReturned();
+        },
+        () => {
+          if (attached && cb.isActive()) {
+            attached = false;
+            cb.onPanelVanished();
+          }
+        },
+      );
+      return true;
+    },
+    update(paused: boolean, elapsedSec: number, formatLabel: string, showClicks: boolean): void {
+      if (attached)
+        pushRecordingState(true, paused, elapsedSec, formatLabel, showClicks);
+    },
+    detach(): void {
+      unsubscribe();
+      if (attached) {
+        attached = false;
+        pushRecordingState(false, false, 0, '', false);
+      }
+    },
+  };
+}
+
 export function runRecordBarApp(opts: RecordBarOptions): number {
   const app = new Adw.Application({
     application_id: 'org.soleralinux.Capture.Recorder',
@@ -246,20 +456,10 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     let elapsedSec = 0;
     let tickId = 0;
     let startDelayId = 0;
-    let controlSubId = 0;
-    let extensionWatchId = 0;
-    let panelAttached = false;
     let appHeld = false;
     let paused = false;
     let finishing = false;
     let canClose = false;
-
-    const { choices: monitors, defaultIndex } = getMonitorChoices();
-    let selectedMonitorIdx = defaultIndex;
-    let uiTargetMode: UiTargetMode = 'screen';
-    let selectedRegion: Rect | null = null;
-    let windowChoices: WindowInfo[] = [];
-    let selectedWindowIdx = 0;
 
     const detectedMics = listMicrophones();
     const micChoices: MicDevice[] =
@@ -289,64 +489,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
 
     const statusLabel = new Gtk.Label({ label: _('Record') });
 
-    // Target mode dropdown (Screen / Region / Window) shown when launched without fixed CLI target
-    const targetDrop = Gtk.DropDown.new_from_strings([_('Screen'), _('Region'), _('Window')]);
-    targetDrop.set_selected(0);
-    targetDrop.set_tooltip_text(_('What to record: full screen, region or window'));
-    targetDrop.visible = opts.target.kind === 'screen';
-
-    // Monitor selector shown automatically when recording screen with >1 monitor
-    const monitorDrop = Gtk.DropDown.new_from_strings(monitors.map(m => m.label));
-    monitorDrop.set_selected(defaultIndex);
-    monitorDrop.set_tooltip_text(_('Choose the screen to record'));
-    monitorDrop.connect('notify::selected', () => {
-      selectedMonitorIdx = monitorDrop.get_selected();
-    });
-
-    const pickRegionBtn = new Gtk.Button({
-      label: _('Choose area…'),
-      tooltip_text: _('Select a region of the screen'),
-      visible: false,
-    });
-
-    let windowModel = Gtk.StringList.new([_('No windows')]);
-    const windowDrop = new Gtk.DropDown({
-      model: windowModel,
-      tooltip_text: _('Choose the window to record'),
-      visible: false,
-    });
-    windowDrop.connect('notify::selected', () => {
-      selectedWindowIdx = windowDrop.get_selected();
-    });
-
-    const refreshWindowsList = () => {
-      windowChoices = getShellWindows();
-      const labels =
-        windowChoices.length > 0
-          ? windowChoices.map(w => (w.title.length > 36 ? `${w.title.slice(0, 35)}…` : w.title))
-          : [_('No windows available')];
-      windowModel = Gtk.StringList.new(labels);
-      windowDrop.set_model(windowModel);
-      selectedWindowIdx = 0;
-      windowDrop.set_selected(0);
-    };
-
-    const syncTargetWidgets = () => {
-      const showPicker = opts.target.kind === 'screen';
-      targetDrop.visible = showPicker;
-      monitorDrop.visible = showPicker && uiTargetMode === 'screen' && monitors.length > 1;
-      pickRegionBtn.visible = showPicker && uiTargetMode === 'region';
-      windowDrop.visible = showPicker && uiTargetMode === 'window';
-    };
-
-    targetDrop.connect('notify::selected', () => {
-      uiTargetMode = TARGET_MODES[targetDrop.get_selected()] ?? 'screen';
-      if (uiTargetMode === 'window')
-        refreshWindowsList();
-      syncTargetWidgets();
-    });
-
-    const pickRegionInteractive = async (): Promise<Rect | null> => {
+    const targetPicker = buildTargetPicker(opts.target, async () => {
       if (!appHeld) {
         app.hold();
         appHeld = true;
@@ -359,15 +502,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
         appHeld = false;
         app.release();
       }
-      if (rect) {
-        selectedRegion = rect;
-        pickRegionBtn.set_label(`${rect.width}×${rect.height}`);
-      }
       return rect;
-    };
-
-    pickRegionBtn.connect('clicked', () => {
-      pickRegionInteractive().catch(() => {});
     });
 
     const fmtDrop = Gtk.DropDown.new_from_strings(FORMATS.map(f => f.toUpperCase()));
@@ -455,10 +590,8 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     });
 
     box.append(statusLabel);
-    box.append(targetDrop);
-    box.append(monitorDrop);
-    box.append(pickRegionBtn);
-    box.append(windowDrop);
+    for (const w of targetPicker.widgets)
+      box.append(w);
     box.append(fmtDrop);
     box.append(desktopToggle);
     box.append(micToggle);
@@ -468,8 +601,6 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
     box.append(pauseBtn);
     box.append(stopBtn);
     box.append(cancelBtn);
-
-    syncTargetWidgets();
 
     const stopTimers = () => {
       if (tickId) {
@@ -482,17 +613,6 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       }
     };
 
-    const unsubscribeControl = () => {
-      if (controlSubId) {
-        Gio.DBus.session.signal_unsubscribe(controlSubId);
-        controlSubId = 0;
-      }
-      if (extensionWatchId) {
-        Gio.bus_unwatch_name(extensionWatchId);
-        extensionWatchId = 0;
-      }
-    };
-
     const releaseAppHold = () => {
       if (appHeld) {
         appHeld = false;
@@ -500,18 +620,10 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       }
     };
 
-    const clearPanelState = () => {
-      unsubscribeControl();
-      if (panelAttached) {
-        panelAttached = false;
-        pushRecordingState(false, false, 0, '', false);
-      }
-    };
-
     const restoreSetupUi = () => {
       pauseBtn.visible = false;
       stopBtn.visible = false;
-      syncTargetWidgets();
+      targetPicker.syncVisible();
       fmtDrop.visible = true;
       desktopToggle.visible = true;
       micToggle.visible = true;
@@ -526,8 +638,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       paused = recorder.togglePause();
       pauseBtn.set_icon_name(paused ? 'media-playback-start-symbolic' : 'media-playback-pause-symbolic');
       statusLabel.set_label(`${paused ? '❚❚' : '●'} ${formatRecordClock(elapsedSec)} (${format.toUpperCase()})`);
-      if (panelAttached)
-        pushRecordingState(true, paused, elapsedSec, format.toUpperCase(), showClicks);
+      panel.update(paused, elapsedSec, format.toUpperCase(), showClicks);
     };
 
     const closeWindow = () => {
@@ -540,7 +651,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       if (finishing)
         return;
       stopTimers();
-      clearPanelState();
+      panel.detach();
       starting = false;
 
       if (!recorder) {
@@ -576,6 +687,20 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
         .finally(closeWindow);
     };
 
+    const panel = createPanelBridge({
+      onTogglePause: togglePause,
+      onStop: () => finishRecording(false),
+      onCancel: () => finishRecording(true),
+      getReattachState: () =>
+        recorder ? { paused, elapsedSec, format: format.toUpperCase(), showClicks } : null,
+      isActive: () => Boolean(recorder || starting),
+      onPanelReturned: () => win.set_visible(false),
+      onPanelVanished: () => {
+        win.set_visible(true);
+        win.present();
+      },
+    });
+
     const launchRecorder = (recOpts: RecordOptions) => {
       recorder = new ScreenRecorder(recOpts);
       recorder
@@ -587,15 +712,13 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
           elapsedSec = 0;
           paused = false;
           statusLabel.set_label(`● ${formatRecordClock(0)} (${format.toUpperCase()})`);
-          if (panelAttached)
-            pushRecordingState(true, false, 0, format.toUpperCase(), showClicks);
+          panel.update(false, 0, format.toUpperCase(), showClicks);
 
           tickId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
             if (!paused) {
               elapsedSec++;
               statusLabel.set_label(`● ${formatRecordClock(elapsedSec)} (${format.toUpperCase()})`);
-              if (panelAttached)
-                pushRecordingState(true, false, elapsedSec, format.toUpperCase(), showClicks);
+              panel.update(false, elapsedSec, format.toUpperCase(), showClicks);
               if (opts.durationSec > 0 && elapsedSec >= opts.durationSec) {
                 finishRecording(false);
                 return GLib.SOURCE_REMOVE;
@@ -609,7 +732,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
             return;
           starting = false;
           recorder = null;
-          clearPanelState();
+          panel.detach();
           statusLabel.set_label(`Error: ${err instanceof Error ? err.message : String(err)}`);
           restoreSetupUi();
           win.set_visible(true);
@@ -622,26 +745,11 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       if (starting || recorder)
         return;
 
-      let resolvedTarget: RecordOptions['target'];
-      if (opts.target.kind === 'screen') {
-        if (uiTargetMode === 'region') {
-          const rect = selectedRegion ?? (await pickRegionInteractive());
-          if (!rect)
-            return;
-          resolvedTarget = { kind: 'area', rect };
-        } else if (uiTargetMode === 'window') {
-          const w = windowChoices[selectedWindowIdx];
-          if (!w) {
-            statusLabel.set_label(_('No windows available'));
-            return;
-          }
-          resolvedTarget = { kind: 'window', windowId: w.id };
-        } else {
-          resolvedTarget = { kind: 'area', rect: (monitors[selectedMonitorIdx] ?? monitors[0]).rect };
-        }
-      } else {
-        resolvedTarget = opts.target;
-      }
+      const resolvedTarget = await targetPicker.resolveTarget(() =>
+        statusLabel.set_label(_('No windows available')),
+      );
+      if (!resolvedTarget)
+        return;
 
       starting = true;
       const outPath = opts.outputPath || defaultRecordPath(format);
@@ -667,10 +775,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
         },
       };
 
-      targetDrop.visible = false;
-      monitorDrop.visible = false;
-      pickRegionBtn.visible = false;
-      windowDrop.visible = false;
+      targetPicker.hideAll();
       fmtDrop.visible = false;
       desktopToggle.visible = false;
       micToggle.visible = false;
@@ -681,48 +786,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
       stopBtn.visible = true;
       statusLabel.set_label(_('Starting…'));
 
-      panelAttached = pushRecordingState(true, false, 0, format.toUpperCase(), showClicks);
-      if (panelAttached) {
-        controlSubId = Gio.DBus.session.signal_subscribe(
-          DBUS_NAME,
-          DBUS_NAME,
-          'RecordingControl',
-          DBUS_PATH,
-          null,
-          Gio.DBusSignalFlags.NONE,
-          (_conn: any, _sender: any, _obj: any, _iface: any, _sig: any, params: any) => {
-            const action = params.deepUnpack()[0] as string;
-            if (action === 'toggle-pause')
-              togglePause();
-            else if (action === 'stop')
-              finishRecording(false);
-            else if (action === 'cancel')
-              finishRecording(true);
-          },
-        );
-
-        // If the GNOME Shell extension is disabled mid-recording, re-show the floating
-        // control bar, and hand the controls back to the panel when it returns
-        extensionWatchId = Gio.bus_watch_name(
-          Gio.BusType.SESSION,
-          DBUS_NAME,
-          Gio.BusNameWatcherFlags.NONE,
-          () => {
-            if (panelAttached || !recorder)
-              return;
-            panelAttached = pushRecordingState(true, paused, elapsedSec, format.toUpperCase(), showClicks);
-            if (panelAttached)
-              win.set_visible(false);
-          },
-          () => {
-            if (panelAttached && (recorder || starting)) {
-              panelAttached = false;
-              win.set_visible(true);
-              win.present();
-            }
-          },
-        );
-
+      if (panel.attach(format.toUpperCase(), showClicks)) {
         // Hide the floating control bar before capturing frame 0 so it never appears in the video
         if (!appHeld) {
           app.hold();
@@ -758,7 +822,7 @@ export function runRecordBarApp(opts: RecordBarOptions): number {
         return true;
       }
       stopTimers();
-      clearPanelState();
+      panel.detach();
       releaseAppHold();
       return false;
     });
