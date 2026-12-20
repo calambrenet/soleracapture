@@ -4,6 +4,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to upload packages to (leave empty for dry-run)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -45,9 +50,14 @@ jobs:
 
       - name: Resolve release version
         id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
           if [[ "${GITHUB_EVENT_NAME}" == "release" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#v}"
+          elif [[ -n "${INPUT_TAG}" ]]; then
+            TAG="${INPUT_TAG}"
             VERSION="${TAG#v}"
           else
             VERSION="$(gjs -c 'const GLib = imports.gi.GLib; const [, b] = GLib.file_get_contents("src/extension/metadata.json"); print(JSON.parse(new TextDecoder().decode(b))["version-name"]);')"
@@ -175,7 +185,7 @@ jobs:
           pacman -U --print ./pkgs/soleracapture-*-any.pkg.tar.zst
 
   publish:
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || inputs.tag != ''
     needs: [build, package, verify-deb, verify-fedora, verify-opensuse, verify-arch]
     runs-on: ubuntu-latest
     steps:
@@ -188,4 +198,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.build.outputs.tag }}
         run: |
-          gh release upload "$TAG" pkgs/* --clobber
+          gh release upload "$TAG" pkgs/* --repo "$GITHUB_REPOSITORY" --clobber
