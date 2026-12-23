@@ -83,7 +83,8 @@ export class PanelIndicator {
     const addAction = (label: string, fn: () => void) => {
       const item = new PopupMenu.PopupMenuItem(label);
       item.connect('activate', () => {
-        btn.menu.close();
+        // The closing animation outlasts the idle tick below and would end up in the capture
+        btn.menu.close({ animate: false });
         // Wait one idle tick so the menu closes before freezing the stage
         this.clearPendingAction();
         this.actionIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {

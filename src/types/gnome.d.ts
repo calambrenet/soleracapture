@@ -299,7 +299,7 @@ declare module 'resource:///org/gnome/shell/ui/panelMenu.js' {
     constructor(menuAlignment: number, nameText: string, dontCreateMenu?: boolean);
     menu: {
       addMenuItem(item: any): void;
-      close(): void;
+      close(params?: { animate?: boolean }): void;
     };
     add_child(actor: any): void;
     destroy(): void;

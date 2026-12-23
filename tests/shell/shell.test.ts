@@ -417,6 +417,19 @@ async function testShortcutSwitchInPreferences(): Promise<void> {
   inShell('global.get_window_actors().forEach(a => a.meta_window.delete(global.get_current_time())); return true');
 }
 
+async function testMenuIsHiddenBeforeCapturing(): Promise<void> {
+  inShell('capture().indicator.button.menu.open(); return true');
+  await sleep(500);
+  const visible = inShell(`const { button, boundItems } = capture().indicator;
+    const wasVisible = button.menu.actor.visible;
+    boundItems.find(b => b.settingKey === 'shortcut-region').item.activate(null);
+    return [wasVisible, button.menu.actor.visible]`);
+  await waitFor('the region selector', () => inShell('return Boolean(capture().activeOverlay?.root)'));
+  inShell('capture().activeOverlay.close(); return true');
+  await waitFor('the region selector to close', () => inShell('return capture().activeOverlay === null'));
+  assert(visible.join() === 'true,false', `the menu is hidden before the screen is captured: ${visible}`);
+}
+
 async function testDisableDropsPendingMenuAction(): Promise<void> {
   inShell(`const ext = capture();
     ext.indicator.boundItems.find(b => b.settingKey === 'shortcut-region').item.activate(null);
@@ -496,6 +509,7 @@ let failure: unknown = null;
       testStitchFailureKeepsTheFrames,
       testEditorAsksBeforeDiscarding,
       testShortcutSwitchInPreferences,
+      testMenuIsHiddenBeforeCapturing,
       testDisableDropsPendingMenuAction,
       testColorPickDuringHover,
       testDisableAndEnable,

@@ -1,5 +1,5 @@
 pkgname=soleracapture
-pkgver=1.0.0
+pkgver=1.0.3
 pkgrel=1
 pkgdesc="Instant screenshots, occluded window capture, annotation editor, Live Text OCR, scrolling capture, and screen recording for Solera Linux (GNOME)"
 arch=('any')
